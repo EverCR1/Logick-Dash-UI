@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, CheckSquare, CopyCheck, Copy, ImagePlus, RotateCcw, Square } from 'lucide-react'
-import { nombreDeCombinacion, type Combinacion } from './combinaciones'
+import { atributosRepetidosEnNombre, nombreDeCombinacion, type Combinacion } from './combinaciones'
 import type { ImagenesDeVariante } from './ImagenesVariante'
 
 /** Lo editable de cada fila de la matriz. */
@@ -296,6 +296,9 @@ const FilaMatriz = memo(function FilaMatriz({
   if (!fila) return null
   const apagada = !fila.incluida
   const completo = nombreDeCombinacion(fila.nombre.trim() || nombreBase, combo)
+  // Valores que ya están escritos en el nombre de esta fila y que el atributo
+  // volverá a anexar. Se avisa aquí porque cada fila tiene su propio nombre.
+  const repetidos = atributosRepetidosEnNombre(fila.nombre.trim() || nombreBase, combo.atributos)
 
   return (
     <tr data-excluida={apagada || undefined}>
@@ -309,8 +312,12 @@ const FilaMatriz = memo(function FilaMatriz({
         <input className="form-input" value={fila.nombre} placeholder={nombreBase || 'Nombre del producto'}
           disabled={apagada} aria-label={`Nombre de ${completo}`}
           onChange={(e) => cambiar('nombre', e.target.value)} />
-        <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>
-          {completo}
+        <div className="muted" style={{ fontSize: 11, marginTop: 3 }}
+          data-repetido={repetidos.length > 0 || undefined}
+          title={repetidos.length
+            ? `El nombre ya dice «${repetidos.map((a) => a.valor).join('», «')}»: se repetirá. Quítalo del nombre o destilda "En el nombre".`
+            : undefined}>
+          {repetidos.length > 0 && <span aria-hidden>⚠ </span>}{completo}
         </div>
       </td>
       {COLUMNAS.map((c) => (
@@ -337,6 +344,7 @@ const TarjetaVariante = memo(function TarjetaVariante({
   if (!fila) return null
   const conError = errores && Object.keys(errores).length > 0
   const completo = nombreDeCombinacion(fila.nombre.trim() || nombreBase, combo)
+  const repetidos = atributosRepetidosEnNombre(fila.nombre.trim() || nombreBase, combo.atributos)
 
   return (
     <div className="matriz-tarjeta" data-excluida={!fila.incluida || undefined} data-error={conError || undefined}>
@@ -346,7 +354,12 @@ const TarjetaVariante = memo(function TarjetaVariante({
         <button type="button" className="matriz-tarjeta-titulo" onClick={() => onAlternar(combo.clave)}
           aria-expanded={abierta}>
           <div>
-            <div style={{ fontWeight: 500 }}>{completo}</div>
+            <div style={{ fontWeight: 500 }} data-repetido={repetidos.length > 0 || undefined}
+              title={repetidos.length
+                ? `El nombre ya dice «${repetidos.map((a) => a.valor).join('», «')}»: se repetirá.`
+                : undefined}>
+              {repetidos.length > 0 && <span aria-hidden>⚠ </span>}{completo}
+            </div>
             <div className="muted" style={{ fontSize: 11 }}>
               {fila.sku || 'Sin SKU'} · {fila.precio_venta ? `Q${fila.precio_venta}` : 'sin precio'} · {fila.stock || 0} u.
             </div>

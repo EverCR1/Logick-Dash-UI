@@ -7,7 +7,16 @@ import type { ProductoAtributo } from '@/types/producto'
 export interface Eje {
   nombre: string
   valores: string[]
+  /**
+   * Si este eje forma parte del nombre de las variantes.
+   *
+   * Opcional para no romper los ejes ya guardados: ausente se trata como `true`.
+   */
+  enNombre?: boolean
 }
+
+/** Un eje entra en el nombre salvo que se marque lo contrario. */
+export const ejeEnNombre = (eje: Pick<Eje, 'enNombre'>): boolean => eje.enNombre !== false
 
 /** Una combinación concreta: un valor por cada eje. */
 export interface Combinacion {
@@ -27,7 +36,11 @@ export const esEjeColor = (nombre: string) => nombre.trim().toLowerCase() === EJ
 /** Ejes utilizables: con nombre y al menos un valor. */
 export function ejesValidos(ejes: Eje[]): Eje[] {
   return ejes
-    .map((e) => ({ nombre: e.nombre.trim(), valores: e.valores.map((v) => v.trim()).filter(Boolean) }))
+    .map((e) => ({
+      nombre: e.nombre.trim(),
+      valores: e.valores.map((v) => v.trim()).filter(Boolean),
+      enNombre: e.enNombre,
+    }))
     .filter((e) => e.nombre && e.valores.length > 0)
 }
 
@@ -47,7 +60,9 @@ export function combinaciones(ejes: Eje[]): Combinacion[] {
     const siguiente: ProductoAtributo[][] = []
     for (const parcial of acumulado) {
       for (const valor of eje.valores) {
-        siguiente.push([...parcial, { nombre: eje.nombre, valor }])
+        // La bandera vive en el eje, pero viaja en cada atributo: es así como
+        // llega al backend, que la guarda por atributo y no por eje.
+        siguiente.push([...parcial, { nombre: eje.nombre, valor, en_nombre: ejeEnNombre(eje) }])
       }
     }
     acumulado = siguiente
@@ -85,9 +100,57 @@ export function repartir(atributos: ProductoAtributo[]): { color: string | null;
 
 /**
  * Cómo se verá el nombre del producto. Réplica de
- * `Producto::generarNombreCompleto()`: los atributos se anexan en orden y el
- * color va al final separado por " - ".
+ * `Producto::generarNombreCompleto()`: los atributos se anexan en orden, los
+ * marcados fuera del nombre se saltan, y el color va al final separado por " - ".
+ *
+ * Existe para pintar la vista previa sin ir al servidor en cada tecla. Al ser
+ * una copia, cualquier cambio en la regla del backend hay que traerlo aquí o la
+ * vista previa promete un nombre distinto del que se guarda.
  */
+/** Quita tildes y baja a minúsculas, para comparar "Versión" con "version". */
+const normalizar = (t: string) =>
+  t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
+
+/**
+ * Atributos cuyo valor ya está escrito en el nombre y por tanto se repetirá.
+ *
+ * Se compara contra los valores reales, no contra una lista de palabras
+ * sospechosas: escribir "Office 2016 Professional Plus" como nombre y dejar
+ * marcado el atributo Versión = 2016 produce "…Professional Plus Versión 2016",
+ * y eso solo se detecta sabiendo qué dice el atributo.
+ *
+ * El límite de palabra evita el falso positivo evidente: el valor "S" de una
+ * talla no debe dispararse dentro de "Camiseta Sport".
+ *
+ * @returns los atributos que duplicarían texto; vacío si no hay ninguno
+ */
+export function atributosRepetidosEnNombre(
+  nombreBase: string,
+  atributos: ProductoAtributo[],
+  color?: string | null,
+): ProductoAtributo[] {
+  const nombre = normalizar(nombreBase)
+  if (!nombre) return []
+
+  const yaEnElNombre = (valor: string): boolean => {
+    const v = normalizar(valor)
+    if (!v) return false
+    const escapado = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escapado}([^\\p{L}\\p{N}]|$)`, 'u').test(nombre)
+  }
+
+  const repetidos = atributos.filter(
+    (a) => a.nombre?.trim() && a.valor?.trim() && a.en_nombre !== false && yaEnElNombre(a.valor),
+  )
+
+  // El color se anexa siempre, así que también puede repetirse
+  if (color?.trim() && yaEnElNombre(color)) {
+    repetidos.push({ nombre: 'Color', valor: color.trim() })
+  }
+
+  return repetidos
+}
+
 export function nombreCompleto(nombreBase: string, atributos: ProductoAtributo[], color: string | null): string {
   const partes = [nombreBase.trim()]
 
@@ -95,6 +158,9 @@ export function nombreCompleto(nombreBase: string, atributos: ProductoAtributo[]
     const nombre = attr.nombre.trim()
     const valor = attr.valor.trim()
     if (!nombre || !valor) continue
+    // Marcado para quedarse fuera del nombre: solo distingue la variante en el
+    // selector de la tienda. Mismo criterio que Producto::generarNombreCompleto().
+    if (attr.en_nombre === false) continue
     partes.push(PALABRAS_DE.includes(nombre.toLowerCase()) ? `de ${valor}` : `${nombre} ${valor}`)
   }
 

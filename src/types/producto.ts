@@ -51,6 +51,15 @@ export interface ProductoAtributo {
   id?: number
   nombre: string
   valor: string
+  /**
+   * Si el atributo se anexa al nombre del producto.
+   *
+   * Ausente equivale a `true`, que es como se comportó siempre. En `false` el
+   * atributo solo distingue la variante en el selector de la tienda y el nombre
+   * se escribe a mano: es lo que permite que una licencia se llame "Office 2016
+   * Professional Plus" y su miniatura diga solo "2016".
+   */
+  en_nombre?: boolean
 }
 
 export interface ProductoFiltros {

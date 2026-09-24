@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
 import { Plus, X, Layers, TriangleAlert } from 'lucide-react'
-import { esEjeColor, totalCombinaciones, type Eje } from './combinaciones'
+import { ejeEnNombre, esEjeColor, totalCombinaciones, type Eje } from './combinaciones'
 
 /** A partir de aquí se avisa, pero no se bloquea: puede ser intencional. */
 const AVISO_COMBINACIONES = 50
@@ -142,6 +142,21 @@ function FilaEje({ eje, onChange, onQuitar }: {
           <Plus size={14} />
         </button>
       </div>
+
+      {/* Sin repetir la explicación: el rótulo corto basta porque arriba se
+          contó una vez qué hace. Un eje de color nunca entra al nombre por esta
+          vía —va a la columna `color` y se pega al final—, así que no aplica. */}
+      {!esColor && (
+        <label className="switch-inline" style={{ whiteSpace: 'nowrap' }}
+          title="Si se desmarca, este atributo no se añade al nombre de las variantes">
+          <input
+            type="checkbox"
+            checked={ejeEnNombre(eje)}
+            onChange={(e) => onChange({ enNombre: e.target.checked })}
+          />
+          <span>En el nombre</span>
+        </label>
+      )}
 
       <button type="button" className="icon-action" data-variant="delete" title="Quitar atributo" onClick={onQuitar}>
         <X size={15} />

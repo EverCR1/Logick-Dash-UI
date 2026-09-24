@@ -19,7 +19,7 @@ import { ResumenVariantes } from './variantes/ResumenVariantes'
 import { GrupoDestino } from './variantes/GrupoDestino'
 import { ImagenesVariante, IMAGENES_VACIAS, type ImagenesDeVariante } from './variantes/ImagenesVariante'
 import { SubidaImagenes, type TrabajoImagen } from './variantes/SubidaImagenes'
-import { combinaciones, esEjeColor, nombreDeCombinacion, repartir, skusDeCombinaciones, type Eje } from './variantes/combinaciones'
+import { atributosRepetidosEnNombre, combinaciones, esEjeColor, nombreCompleto, nombreDeCombinacion, repartir, skusDeCombinaciones, type Eje } from './variantes/combinaciones'
 import { productosApi, catalogosApi } from '@/lib/api'
 import type { VariantePayload } from '@/lib/api/productos'
 import { invalidarProductos } from '@/lib/cache'
@@ -318,7 +318,13 @@ export default function ProductoFormPage() {
     if (editar && !producto) return
     const inicioForm = producto ? desdeProducto(producto) : VACIO
     const inicioCats = producto?.categorias.map((c) => c.id) ?? []
-    const attrs = (producto?.atributos ?? []).map((a) => ({ nombre: a.nombre, valor: a.valor }))
+    // Con `en_nombre`: si no se lee aquí, abrir un producto y guardarlo sin
+    // tocar nada volvería a marcar todos sus atributos como parte del nombre.
+    const attrs = (producto?.atributos ?? []).map((a): ProductoAtributo => ({
+      nombre: a.nombre,
+      valor: a.valor,
+      en_nombre: a.en_nombre !== false,
+    }))
     const inicioGrupo = producto?.grupo_variante ?? null
 
     setForm(inicioForm)
@@ -353,6 +359,9 @@ export default function ProductoFormPage() {
   const addAtributo = () => setAtributos((a) => [...a, { nombre: '', valor: '' }])
   const setAtributo = (i: number, campo: 'nombre' | 'valor', valor: string) =>
     setAtributos((a) => a.map((x, idx) => (idx === i ? { ...x, [campo]: valor } : x)))
+  // Aparte de `setAtributo`, que solo maneja los dos campos de texto
+  const setAtributoEnNombre = (i: number, valor: boolean) =>
+    setAtributos((a) => a.map((x, idx) => (idx === i ? { ...x, en_nombre: valor } : x)))
   const quitarAtributo = (i: number) => setAtributos((a) => a.filter((_, idx) => idx !== i))
   const toggleVariantes = (on: boolean) => {
     setTieneVariantes(on)
@@ -457,54 +466,29 @@ export default function ProductoFormPage() {
     setSkuManual(false)
   }
 
-  // ── Preview de nombre_completo (calculado automáticamente en backend) ────────
-  // Replica ligera de la lógica del backend para mostrar al usuario cómo se verá.
-  const PALABRAS_DE = ['capacidad', 'cantidad', 'material']
-  const PALABRAS_VARIANTES = new Set([
-    'xs', 's', 'm', 'l', 'xl', 'xxl', 'xxxl',
-    'pequeño', 'pequeña', 'mediano', 'mediana', 'grande',
-    'chico', 'chica', 'estándar', 'plus',
-    'talla', 'tamaño', 'size',
-    'negro', 'blanco', 'rojo', 'azul', 'verde', 'amarillo', 'naranja', 'rosa',
-    'morado', 'púrpura', 'gris', 'plateado', 'dorado', 'café', 'marrón',
-    'turquesa', 'cian', 'magenta', 'beige', 'crema', 'nude', 'transparente',
-    'oscuro', 'claro', 'pastel', 'mate', 'brillante', 'metálico',
-    'color', 'shade', 'tonalidad',
-    '64gb', '128gb', '256gb', '512gb', '1tb', '2tb', '4tb',
-    '16gb', '32gb', '8gb', '4gb', '2gb', '1gb',
-    'gb', 'tb', 'mb', 'capacidad', 'storage', 'almacenamiento',
-    'cuero', 'tela', 'lino', 'algodón', 'poliéster', 'nylon', 'seda',
-    'madera', 'aluminio', 'acero', 'hierro', 'cobre', 'plástico', 'vidrio',
-    'goma', 'caucho', 'titanio', 'carbono', 'material', 'tipo',
-  ])
-
-  const generarNombreCompletoPreview = () => {
-    const partes = [form.nombre.trim()]
-
-    atributos.forEach((attr) => {
-      const nombre = attr.nombre.trim()
-      const valor = attr.valor.trim()
-      if (nombre && valor) {
-        if (PALABRAS_DE.includes(nombre.toLowerCase())) {
-          partes.push(`de ${valor}`)
-        } else {
-          partes.push(`${nombre} ${valor}`)
-        }
-      }
-    })
-
-    const resultado = partes.join(' ')
-    return form.color ? `${resultado} - ${form.color}` : resultado
-  }
+  /**
+   * Delega en la misma función que usa la matriz en vez de repetir la regla.
+   *
+   * Antes reimplementaba aquí la composición del nombre —era una tercera copia,
+   * junto a la del backend y la de `combinaciones.ts`— y al añadir la casilla
+   * "En el nombre" se quedó atrás: la vista previa anunciaba un nombre y se
+   * guardaba otro.
+   */
+  const generarNombreCompletoPreview = () =>
+    nombreCompleto(form.nombre, atributos, form.color.trim() || null)
 
   const previewNombreCompleto = generarNombreCompletoPreview()
 
-  const detectarPalabrasVariantes = () => {
-    const nombreLower = form.nombre.toLowerCase()
-    return Array.from(PALABRAS_VARIANTES).some(palabra => nombreLower.includes(palabra))
-  }
-
-  const tieneAdvertencia = tieneVariantes && detectarPalabrasVariantes()
+  /**
+   * Atributos que ya están escritos en el nombre y se van a repetir.
+   *
+   * Antes se adivinaba con una lista de palabras sospechosas que incluía "s",
+   * "m" y "l" comparadas como subcadena: el aviso salía con cualquier nombre
+   * —"Teclado" contiene una "l"— y no salía en el caso real, porque "2016" no
+   * estaba en la lista. Ahora se compara contra los valores de verdad.
+   */
+  const repetidos = atributosRepetidosEnNombre(form.nombre, atributos, form.color)
+  const tieneAdvertencia = tieneVariantes && repetidos.length > 0
 
   const guardar = useMutation({
     mutationFn: async () => {
@@ -582,7 +566,15 @@ export default function ProductoFormPage() {
         // Solo tocar atributos si es creación o ya cargó el detalle (evita borrarlos al editar antes de cargar)
         ...((!editar || producto) && {
           atributos: tieneVariantes
-            ? atributos.filter((a) => a.nombre.trim() && a.valor.trim()).map((a) => ({ nombre: a.nombre.trim(), valor: a.valor.trim() }))
+            ? atributos
+                .filter((a) => a.nombre.trim() && a.valor.trim())
+                // `en_nombre` viaja explícito: el map reconstruye el objeto, y
+                // sin nombrarlo la casilla se perdía al guardar.
+                .map((a): ProductoAtributo => ({
+                  nombre: a.nombre.trim(),
+                  valor: a.valor.trim(),
+                  en_nombre: a.en_nombre !== false,
+                }))
             : [],
         }),
       }
@@ -877,7 +869,14 @@ export default function ProductoFormPage() {
           {tieneAdvertencia && (
             <div style={{ marginTop: 8, padding: '8px 12px', backgroundColor: 'color-mix(in oklch, var(--warn) 12%, var(--bg-elev-2))', border: '1px solid color-mix(in oklch, var(--warn) 30%, var(--border))', borderRadius: 8, fontSize: '12px', color: 'var(--warn)', display: 'flex', alignItems: 'flex-start', gap: 8, lineHeight: 1.4 }}>
               <span style={{ flexShrink: 0, marginTop: 2 }}>⚠️</span>
-              <span>El nombre parece incluir información de variantes. Usa solo el nombre base (ej: "Camiseta") y deja que los atributos se agreguen automáticamente.</span>
+              {/* Se nombra el atributo concreto y las dos salidas: el aviso
+                  genérico anterior no decía cuál era ni qué hacer. */}
+              <span>
+                El nombre ya dice <b>{repetidos.map((a) => a.valor).join('», «')}</b>, así que
+                {repetidos.length === 1 ? ' ese atributo se repetirá' : ' esos atributos se repetirán'}.
+                Quítalo del nombre, o destilda <b>En el nombre</b> en{' '}
+                {repetidos.map((a) => a.nombre).join(', ')}.
+              </span>
             </div>
           )}
           {previewNombreCompleto && (
@@ -1050,6 +1049,15 @@ export default function ProductoFormPage() {
               <div key={i} className="atributo-row">
                 <input className="form-input" value={a.nombre} onChange={(e) => setAtributo(i, 'nombre', e.target.value)} placeholder="Atributo (ej: Capacidad)" />
                 <input className="form-input" value={a.valor} onChange={(e) => setAtributo(i, 'valor', e.target.value)} placeholder="Valor (ej: 128GB)" />
+                <label className="switch-inline" style={{ whiteSpace: 'nowrap' }}
+                  title="Si se desmarca, este atributo no se añade al nombre del producto">
+                  <input
+                    type="checkbox"
+                    checked={a.en_nombre !== false}
+                    onChange={(e) => setAtributoEnNombre(i, e.target.checked)}
+                  />
+                  <span>En el nombre</span>
+                </label>
                 <button type="button" className="icon-action" data-variant="delete" title="Quitar atributo" onClick={() => quitarAtributo(i)}><X size={15} /></button>
               </div>
             ))}
