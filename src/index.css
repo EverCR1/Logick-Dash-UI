@@ -4060,18 +4060,24 @@ input.rango-date { width: 138px; }
    opcional el inventario puede ir corto: es un aviso, nunca un bloqueo. */
 .den-pieza[data-excede="true"] { border-color: var(--warn); border-style: dashed; }
 
-.den-cantidad {
-  position: absolute; top: -7px; right: -7px; z-index: 2;
-  min-width: 19px; height: 19px; padding: 0 5px;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 10px; background: var(--accent); color: var(--text-on-accent);
-  font-size: 11px; font-weight: 700;
+/* Bajo cada pieza: restar uno, o escribir la cantidad cuando son muchos. */
+.den-ajuste {
+  display: flex; align-items: center; gap: 4px; margin-top: 5px;
 }
 .den-menos {
-  position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
-  z-index: 2;
-  width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
-  border-radius: 50%; border: 1px solid var(--border);
+  flex-shrink: 0;
+  width: 22px; height: 26px; display: flex; align-items: center; justify-content: center;
+  border-radius: 6px; border: 1px solid var(--border);
   background: var(--bg-elev-2); color: var(--text-muted); cursor: pointer;
 }
-.den-menos:hover { color: var(--neg); border-color: var(--neg); }
+.den-menos:hover:not(:disabled) { color: var(--neg); border-color: var(--neg); }
+.den-menos:disabled { opacity: .4; cursor: default; }
+.den-input {
+  width: 100%; min-width: 0; height: 26px; padding: 0 6px;
+  border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg-elev-1); color: var(--text);
+  font-size: 12.5px; font-weight: 700; text-align: center;
+}
+.den-input:focus { outline: none; border-color: var(--accent); }
+.den-input::placeholder { color: var(--text-faint); font-weight: 500; }
+.den-input[data-excede="true"] { border-color: var(--warn); color: var(--warn); }

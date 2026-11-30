@@ -1,14 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
 import { CheckCircle2, Eye, EyeOff, Loader2, TrendingDown, TrendingUp } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { cajasApi } from '@/lib/api'
 import { q } from '@/lib/format'
-import { totalDe } from '@/lib/denominaciones'
+import { DENOMINACIONES, clave, totalDe } from '@/lib/denominaciones'
 import { PanelDenominaciones } from './PanelDenominaciones'
-import type { Arqueo } from '@/types/caja'
+import type { Arqueo, DesgloseCaja } from '@/types/caja'
 import type { DenominacionPayload } from '@/types/venta'
 
 interface Props {
@@ -42,13 +42,34 @@ export function CerrarCaja({ open, onClose, destino }: Props) {
   const [resultado, setResultado] = useState<Arqueo | null>(null)
 
   const contado = porBillete ? totalDe(billetes) : Number(total) || 0
+  const esAjuste = destino?.tipo === 'caja'
+
+  // Ajustar es corregir lo que ya hay, no contar desde cero: se parte de los
+  // billetes que el sistema conoce y se cambia solo lo que difiere. El cierre
+  // de turno, en cambio, empieza vacío a propósito —es el conteo a ciegas—.
+  const { data: actual, isFetching: cargandoActual } = useQuery({
+    queryKey: ['caja-desglose', destino?.id],
+    queryFn: () => cajasApi.desglose(destino!.id),
+    enabled: open && esAjuste,
+    staleTime: 0,
+  })
+  const precargado = useRef(false)
 
   useEffect(() => {
     if (open) {
       setPorBillete(true); setBilletes([]); setTotal('')
       setObservaciones(''); setError(''); setResultado(null)
+      precargado.current = false
     }
   }, [open])
+
+  useEffect(() => {
+    // Se espera a la respuesta fresca: lo que hubiera en caché puede ser de
+    // antes del último cobro.
+    if (!open || !esAjuste || !actual || cargandoActual || precargado.current) return
+    precargado.current = true
+    setBilletes(lineasDe(actual))
+  }, [open, esAjuste, actual, cargandoActual])
 
   const confirmar = useMutation({
     mutationFn: () => {
@@ -62,7 +83,7 @@ export function CerrarCaja({ open, onClose, destino }: Props) {
     },
     onSuccess: (arqueo) => {
       setResultado(arqueo)
-      for (const key of [['cajas'], ['mi-sesion'], ['caja-inventario'], ['caja-arqueos']]) {
+      for (const key of [['cajas'], ['mi-sesion'], ['caja-inventario'], ['caja-arqueos'], ['caja-desglose']]) {
         queryClient.invalidateQueries({ queryKey: key })
       }
     },
@@ -126,7 +147,13 @@ export function CerrarCaja({ open, onClose, destino }: Props) {
           </div>
 
           {porBillete ? (
-            <PanelDenominaciones valor={billetes} onChange={(v) => { setBilletes(v); setError('') }} />
+            <div style={{ display: 'grid', gap: 10 }}>
+              {esAjuste && actual && (
+                <AvisoPrecarga d={actual} onVaciar={() => setBilletes([])}
+                  onRestaurar={() => setBilletes(lineasDe(actual))} />
+              )}
+              <PanelDenominaciones valor={billetes} onChange={(v) => { setBilletes(v); setError('') }} />
+            </div>
           ) : (
             <div className="form-field">
               <label>Efectivo contado <span className="req">*</span></label>
@@ -153,6 +180,55 @@ export function CerrarCaja({ open, onClose, destino }: Props) {
         </form>
       )}
     </Modal>
+  )
+}
+
+/**
+ * Las líneas de billetes que el sistema conoce, listas para editar.
+ *
+ * Los negativos se dejan en cero: no se puede tener −2 billetes en la mano, y
+ * ese número solo dice que a algún cobro le falta desglose.
+ */
+function lineasDe(d: DesgloseCaja): DenominacionPayload[] {
+  return DENOMINACIONES
+    .map((v) => ({ denominacion: v, cantidad: Math.max(0, d.inventario[clave(v)] ?? 0) }))
+    .filter((l) => l.cantidad > 0)
+}
+
+/** De dónde salen los billetes precargados, y si conviene fiarse de ellos. */
+function AvisoPrecarga({ d, onVaciar, onRestaurar }: {
+  d: DesgloseCaja
+  onVaciar: () => void
+  onRestaurar: () => void
+}) {
+  const acciones = (
+    <span style={{ display: 'inline-flex', gap: 10, marginTop: 2 }}>
+      <button type="button" className="link-btn" onClick={onRestaurar}>Volver a lo precargado</button>
+      <button type="button" className="link-btn" onClick={onVaciar}>Empezar de cero</button>
+    </span>
+  )
+
+  if (d.completo) {
+    return (
+      <span className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, display: 'grid', gap: 2 }}>
+        <span>Precargado con lo que hay según el sistema. Cambia solo lo que difiera.</span>
+        {acciones}
+      </span>
+    )
+  }
+
+  return (
+    <div className="aviso-inline" data-tono="warn">
+      <Eye size={13} />
+      <span style={{ display: 'grid', gap: 2 }}>
+        <span>
+          Precargado con lo último que el sistema recuerda, que suma {q(totalDe(lineasDe(d)))} cuando el libro
+          dice {q(d.efectivo_esperado)}: hay efectivo que no se detalló por billete. Revísalo contra el cajón
+          antes de confirmar; lo que confirmes queda como lo que hay.
+        </span>
+        {acciones}
+      </span>
+    </div>
   )
 }
 
