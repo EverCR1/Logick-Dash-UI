@@ -36,7 +36,11 @@ export function PendientesDesglose({ sesionId, cajaId }: { sesionId: number; caj
       setBilletes([])
       queryClient.invalidateQueries({ queryKey: ['caja-sin-desglose', sesionId] })
       queryClient.invalidateQueries({ queryKey: ['caja-resumen', sesionId] })
-      if (cajaId) queryClient.invalidateQueries({ queryKey: ['caja-inventario', cajaId] })
+      if (cajaId) {
+        queryClient.invalidateQueries({ queryKey: ['caja-inventario', cajaId] })
+        // Al completarse el último pendiente, el desglose pasa a exacto.
+        queryClient.invalidateQueries({ queryKey: ['caja-desglose', cajaId] })
+      }
     },
     onError: (err) => {
       if (isAxiosError(err) && err.response?.status === 422) {

@@ -1,6 +1,6 @@
 import { apiClient } from './client'
 import type {
-  AbrirCajaPayload, Arqueo, ArqueoPayload, Caja, MiSesionResponse, MovimientoPendiente,
+  AbrirCajaPayload, Arqueo, ArqueoPayload, Caja, DesgloseCaja, MiSesionResponse, MovimientoPendiente,
   ReporteCaja, ResumenSesion, SesionAbiertaResumida, StoreCajaPayload,
 } from '@/types/caja'
 import type { Inventario } from '@/lib/denominaciones'
@@ -52,6 +52,19 @@ export const cajasApi = {
       `/cajas/${cajaId}/inventario`,
     )
     return data.inventario
+  },
+
+  /**
+   * Cuántos billetes y monedas hay de cada uno, y si el dato es exacto.
+   *
+   * Solo administradores: a quien opera la caja le diría qué contar al cerrar
+   * a ciegas.
+   */
+  desglose: async (cajaId: number): Promise<DesgloseCaja> => {
+    const { data } = await apiClient.get<{ success: boolean; desglose: DesgloseCaja }>(
+      `/cajas/${cajaId}/desglose`,
+    )
+    return data.desglose
   },
 
   /** Cobros del turno a los que les falta decir con qué billetes se pagaron. */

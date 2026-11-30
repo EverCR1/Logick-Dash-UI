@@ -123,6 +123,32 @@ export interface MovimientoPendiente {
   referencia: string | null
 }
 
+/**
+ * Billetes y monedas de una caja, con qué tan confiable es el dato.
+ *
+ * El inventario solo suma los cobros que alguien desglosó. `completo` dice si
+ * todo está declarado y cuadra con el libro; si no, es lo último que el sistema
+ * recuerda y el resto de campos explica qué le falta.
+ */
+export interface DesgloseCaja {
+  /** Una principal sin turno no tiene nada en el cajón que atribuir. */
+  abierta: boolean
+  sesion_id: number | null
+  inventario: Record<string, number>
+  total_desglosado: number
+  efectivo_esperado: number
+  /** Lo que el libro espera y los billetes no explican. */
+  diferencia: number
+  punto_partida: {
+    tipo: 'conteo' | 'apertura' | 'ninguno'
+    fecha: string | null
+    monto: number
+    con_desglose: boolean
+  } | null
+  sin_desglose: { cantidad: number; monto: number }
+  completo: boolean
+}
+
 // ── Salidas de caja ──────────────────────────────────────────────────────────
 
 /**

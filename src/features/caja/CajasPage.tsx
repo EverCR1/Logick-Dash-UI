@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  ArrowLeftRight, History, Loader2, Lock, LockOpen, Plus, Receipt, Scale, Truck, Vault, Wallet,
+  ArrowLeftRight, Banknote, History, Loader2, Lock, LockOpen, Plus, Receipt, Scale, Truck, Vault, Wallet,
 } from 'lucide-react'
 import { cajasApi } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -9,6 +9,7 @@ import { q, fmtFecha } from '@/lib/format'
 import { AbrirCaja } from './AbrirCaja'
 import { CerrarCaja } from './CerrarCaja'
 import { CrearCaja } from './CrearCaja'
+import { DesgloseBilletes } from './DesgloseBilletes'
 import { HistorialArqueos } from './HistorialArqueos'
 import { RegistrarSalida } from './RegistrarSalida'
 import { ReporteCaja } from './ReporteCaja'
@@ -29,6 +30,7 @@ export default function CajasPage() {
   const [sacarDe, setSacarDe] = useState<{ id: number; nombre: string } | null>(null)
   const [enviarDe, setEnviarDe] = useState<{ id: number; nombre: string } | null>(null)
   const [verTraspasos, setVerTraspasos] = useState<number | null>(null)
+  const [verBilletes, setVerBilletes] = useState<RefCaja | null>(null)
   const [vista, setVista] = useState<'cajas' | 'reporte'>('cajas')
 
   const { data: cajas = [], isLoading } = useQuery({
@@ -87,7 +89,8 @@ export default function CajasPage() {
                     onVerHistorial={setHistorial}
                     onSacar={setSacarDe}
                     onEnviar={setEnviarDe}
-                    onVerTraspasos={setVerTraspasos} />
+                    onVerTraspasos={setVerTraspasos}
+                    onVerBilletes={setVerBilletes} />
                 ))}
               </div>
             </section>
@@ -99,7 +102,8 @@ export default function CajasPage() {
               <div className="kpi-grid kpi-grid-auto">
                 {fuertes.map((caja) => (
                   <TarjetaCaja key={caja.id} caja={caja} esAdmin={esAdmin} onContar={setContar} onVerHistorial={setHistorial}
-                    onSacar={setSacarDe} onEnviar={setEnviarDe} onVerTraspasos={setVerTraspasos} />
+                    onSacar={setSacarDe} onEnviar={setEnviarDe} onVerTraspasos={setVerTraspasos}
+                    onVerBilletes={setVerBilletes} />
                 ))}
               </div>
             </section>
@@ -115,6 +119,7 @@ export default function CajasPage() {
       <RegistrarSalida open={sacarDe !== null} onClose={() => setSacarDe(null)} caja={sacarDe} />
       <EnviarTraspaso open={enviarDe !== null} onClose={() => setEnviarDe(null)} origen={enviarDe} />
       <ListaTraspasos cajaId={verTraspasos} onClose={() => setVerTraspasos(null)} />
+      <DesgloseBilletes caja={verBilletes} onClose={() => setVerBilletes(null)} />
     </>
   )
 }
@@ -123,7 +128,9 @@ type Destino = { tipo: 'sesion' | 'caja'; id: number; nombre: string }
 
 type RefCaja = { id: number; nombre: string }
 
-function TarjetaCaja({ caja, esAdmin, onAbrir, onVerTurno, onContar, onVerHistorial, onSacar, onEnviar, onVerTraspasos }: {
+function TarjetaCaja({
+  caja, esAdmin, onAbrir, onVerTurno, onContar, onVerHistorial, onSacar, onEnviar, onVerTraspasos, onVerBilletes,
+}: {
   caja: Caja
   esAdmin: boolean
   onAbrir?: () => void
@@ -133,6 +140,8 @@ function TarjetaCaja({ caja, esAdmin, onAbrir, onVerTurno, onContar, onVerHistor
   onSacar?: (caja: RefCaja) => void
   onEnviar?: (caja: RefCaja) => void
   onVerTraspasos?: (cajaId: number) => void
+  /** Solo administradores: a quien opera la caja le diría qué contar al cerrar a ciegas. */
+  onVerBilletes?: (caja: RefCaja) => void
 }) {
   const sesion = caja.sesion_abierta
   const Icono = caja.tipo === 'fuerte' ? Vault : Wallet
@@ -178,9 +187,14 @@ function TarjetaCaja({ caja, esAdmin, onAbrir, onVerTurno, onContar, onVerHistor
               <Scale size={13} /> Ajustar efectivo
             </button>
           </div>
-          <button className="btn btn-sm" onClick={() => onVerHistorial?.(caja.id)}>
-            <History size={13} /> Historial de conteos
-          </button>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+            <button className="btn btn-sm" onClick={() => onVerHistorial?.(caja.id)}>
+              <History size={13} /> Conteos
+            </button>
+            <button className="btn btn-sm" onClick={() => onVerBilletes?.({ id: caja.id, nombre: caja.nombre })}>
+              <Banknote size={13} /> Billetes
+            </button>
+          </div>
         </>
       ) : sesion ? (
         <>
@@ -222,10 +236,15 @@ function TarjetaCaja({ caja, esAdmin, onAbrir, onVerTurno, onContar, onVerHistor
               fija cuánto dinero dice el sistema que existe, y si lo hiciera
               quien la opera su propio cierre cuadraría siempre. */}
           {esAdmin && (
-            <button className="btn btn-sm"
-              onClick={() => onContar?.({ tipo: 'caja', id: caja.id, nombre: caja.nombre })}>
-              <Scale size={13} /> Ajustar efectivo
-            </button>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+              <button className="btn btn-sm"
+                onClick={() => onContar?.({ tipo: 'caja', id: caja.id, nombre: caja.nombre })}>
+                <Scale size={13} /> Ajustar efectivo
+              </button>
+              <button className="btn btn-sm" onClick={() => onVerBilletes?.({ id: caja.id, nombre: caja.nombre })}>
+                <Banknote size={13} /> Billetes
+              </button>
+            </div>
           )}
         </>
       ) : (

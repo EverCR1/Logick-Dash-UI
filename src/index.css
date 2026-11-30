@@ -2198,6 +2198,7 @@ input.rango-date { width: 138px; }
 }
 .aviso-inline[data-tono="warn"] { background: var(--warn-soft); color: var(--warn); }
 .aviso-inline[data-tono="neg"] { background: var(--neg-soft); color: var(--neg); }
+.aviso-inline[data-tono="pos"] { background: var(--pos-soft); color: var(--pos); }
 .aviso-inline svg { flex-shrink: 0; margin-top: 2px; }
 
 /* ── Matriz de variantes ───────────────────────────────────────────────────── */
@@ -3989,14 +3990,41 @@ input.rango-date { width: 138px; }
 .den-pieza[data-tipo="billete"] { height: 46px; border-radius: 7px; font-size: 14px; }
 .den-pieza[data-tipo="moneda"]  { height: 46px; border-radius: 50%; font-size: 12.5px; }
 
-.den-pieza[data-den="5"]    { --den-color: var(--den-5); }
-.den-pieza[data-den="10"]   { --den-color: var(--den-10); }
-.den-pieza[data-den="20"]   { --den-color: var(--den-20); }
-.den-pieza[data-den="50"]   { --den-color: var(--den-50); }
-.den-pieza[data-den="100"]  { --den-color: var(--den-100); }
-.den-pieza[data-den="1"]    { --den-color: var(--den-1); }
-.den-pieza[data-den="0.5"]  { --den-color: var(--den-050); }
-.den-pieza[data-den="0.25"] { --den-color: var(--den-025); }
+:is(.den-pieza, .den-ficha)[data-den="5"]    { --den-color: var(--den-5); }
+:is(.den-pieza, .den-ficha)[data-den="10"]   { --den-color: var(--den-10); }
+:is(.den-pieza, .den-ficha)[data-den="20"]   { --den-color: var(--den-20); }
+:is(.den-pieza, .den-ficha)[data-den="50"]   { --den-color: var(--den-50); }
+:is(.den-pieza, .den-ficha)[data-den="100"]  { --den-color: var(--den-100); }
+:is(.den-pieza, .den-ficha)[data-den="1"]    { --den-color: var(--den-1); }
+:is(.den-pieza, .den-ficha)[data-den="0.5"]  { --den-color: var(--den-050); }
+:is(.den-pieza, .den-ficha)[data-den="0.25"] { --den-color: var(--den-025); }
+
+/* Desglose de solo lectura: cuántos hay de cada uno y cuánto suman. Usa la
+   misma paleta que la cuadrícula de conteo para que un Q20 se reconozca igual
+   en las dos pantallas. */
+.den-fichas {
+  display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+.den-ficha {
+  position: relative; overflow: hidden;
+  display: grid; gap: 2px; justify-items: start;
+  padding: 9px 11px; border-radius: 8px;
+  border: 1.5px solid var(--den-color, var(--border));
+  background: var(--bg-elev-1);
+}
+.den-ficha::before {
+  content: ''; position: absolute; inset: 0;
+  background: var(--den-color); opacity: .12; pointer-events: none;
+}
+[data-theme="dark"] .den-ficha::before { opacity: .18; }
+.den-ficha > * { position: relative; }
+.den-ficha-valor { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+.den-ficha-cantidad { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.den-ficha-total { font-size: 11px; color: var(--text-muted); }
+.den-ficha[data-vacia="true"] { opacity: .5; }
+.den-ficha[data-negativa="true"] { border-style: dashed; }
+.den-ficha[data-negativa="true"] .den-ficha-cantidad { color: var(--neg); }
 
 /* El color va como tinte sobre el fondo del tema y no como relleno sólido: así
    el número conserva el contraste del tema en claro y en oscuro. La opacidad
