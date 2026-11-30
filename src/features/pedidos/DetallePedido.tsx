@@ -2,18 +2,20 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
-import { Loader2, ExternalLink } from 'lucide-react'
+import { Banknote, Loader2, ExternalLink } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Select } from '@/components/ui/Select'
 import { pedidosTiendaApi } from '@/lib/api'
 import { q, fmtFecha } from '@/lib/format'
 import { invalidarProductos } from '@/lib/cache'
 import { ESTADO_PEDIDO, ESTADO_OPCIONES } from './pedido-estados'
+import { CobrarPedido } from './CobrarPedido'
 import type { PedidoEstado } from '@/types/pedido'
 
 export function DetallePedido({ open, onClose, pedidoId }: { open: boolean; onClose: () => void; pedidoId: number | null }) {
   const queryClient = useQueryClient()
   const [nuevoEstado, setNuevoEstado] = useState<PedidoEstado>('pendiente')
+  const [cobrando, setCobrando] = useState(false)
 
   const { data: pedido, isLoading } = useQuery({
     queryKey: ['pedido-tienda', pedidoId],
@@ -64,6 +66,15 @@ export function DetallePedido({ open, onClose, pedidoId }: { open: boolean; onCl
             <button className="btn btn-primary" disabled={!cambioPendiente || cambiar.isPending} onClick={() => cambiar.mutate()}>
               {cambiar.isPending && <Loader2 size={14} className="spin" />}Aplicar
             </button>
+
+            {/* El dinero de un pedido entregado en mano entra al mismo cajón que
+                una venta. Si no se registra, al cerrar aparece un sobrante sin
+                explicación. */}
+            {pedido.estado !== 'cancelado' && (
+              <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => setCobrando(true)}>
+                <Banknote size={14} /> Registrar cobro
+              </button>
+            )}
           </div>
 
           {/* Datos de contacto y entrega */}
@@ -127,6 +138,12 @@ export function DetallePedido({ open, onClose, pedidoId }: { open: boolean; onCl
               {pedido.notas_internas && <Seccion titulo="Notas internas"><div style={{ fontSize: 12.5, whiteSpace: 'pre-wrap' }}>{pedido.notas_internas}</div></Seccion>}
             </div>
           )}
+
+          <CobrarPedido
+            open={cobrando}
+            onClose={() => setCobrando(false)}
+            pedido={{ id: pedido.id, numero_pedido: pedido.numero_pedido, total: Number(pedido.total) }}
+          />
         </div>
       )}
     </Modal>

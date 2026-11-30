@@ -11,14 +11,20 @@ import { Select } from '@/components/ui/Select'
 import { Pagination } from '@/components/ui/Pagination'
 import { CrearClienteRapido } from './CrearClienteRapido'
 import { useAuth } from '@/lib/auth'
-import { ventasApi, catalogosApi, cotizacionesApi } from '@/lib/api'
+import { ventasApi, catalogosApi, cotizacionesApi, cajasApi } from '@/lib/api'
+import { AbrirCaja } from '../caja/AbrirCaja'
+import { CobroEfectivo } from '../caja/CobroEfectivo'
 import { DiferenciasCotizacion } from '../cotizaciones/DiferenciasCotizacion'
 import { DiferenciasRepetir } from './DiferenciasRepetir'
 import { useDebounce, usePaginacionLocal, useAutoPageSize } from '@/lib/hooks'
 import { CATALOGO_POS, invalidarProductos } from '@/lib/cache'
 import { q } from '@/lib/format'
 import { METODO_LABEL } from './venta-estados'
-import type { ClienteBusqueda, MetodoPago, ResultadoBusqueda, VentaItemPayload } from '@/types/venta'
+import { DesglosePago } from './DesglosePago'
+import { faltantePara } from '@/lib/pagos'
+import type {
+  ClienteBusqueda, DenominacionPayload, LineaPagoPayload, MetodoPago, ResultadoBusqueda, VentaItemPayload,
+} from '@/types/venta'
 
 interface CartItem {
   key: string
@@ -89,6 +95,60 @@ export default function NuevaVenta() {
   // Se apaga solo al cambiar de cliente: el saldo es de quien estaba antes
   const [usarSaldo, setUsarSaldo] = useState(false)
   const [ticketAbierto, setTicketAbierto] = useState(false) // drawer del ticket en móvil
+  // Reparto del cobro cuando el método es mixto. Con un solo método no hace
+  // falta: el backend deduce la línea por el total.
+  const [lineasPago, setLineasPago] = useState<LineaPagoPayload[]>([])
+  // Lo que el cliente deja pagado al llevarse una venta a crédito. Antes había
+  // que registrar la venta y luego ir a créditos a meter el abono a mano.
+  const [adelanto, setAdelanto] = useState(0)
+  const [lineasAdelanto, setLineasAdelanto] = useState<LineaPagoPayload[]>([])
+  // Caja que se ofrece abrir cuando el cobro en efectivo se bloquea por no
+  // haber turno. Null = el diálogo está cerrado.
+  const [abrirCaja, setAbrirCaja] = useState<{ id: number; nombre: string } | null>(null)
+  // Desglose por billete del cobro en efectivo simple. Opcional: si se deja
+  // sin detallar, el total de la caja cuadra igual.
+  const [detallarEfectivo, setDetallarEfectivo] = useState(false)
+  const [billetesEfectivo, setBilletesEfectivo] = useState<DenominacionPayload[] | null>(null)
+
+  /**
+   * Turno de caja al que irían estos cobros.
+   *
+   * Se consulta para avisar antes de cobrar en vez de dejar que la venta falle.
+   * Mientras no exista ninguna caja creada no devuelve nada y no estorba: el
+   * módulo no se activa hasta que se crea la primera.
+   */
+  const miSesion = useQuery({
+    queryKey: ['mi-sesion'],
+    queryFn: cajasApi.miSesion,
+    staleTime: 1000 * 60,
+    // Un 409 aquí significa que opera varias cajas abiertas; no vale reintentar.
+    retry: false,
+  })
+
+  /**
+   * Qué billetes hay en la caja del turno.
+   *
+   * Solo sirve para sugerir un cambio que se pueda dar de verdad y para avisar
+   * si se entrega más de lo que debería haber. Nunca bloquea: el desglose es
+   * opcional, así que el inventario puede ir corto y eso no es un error.
+   */
+  const cajaId = miSesion.data?.sesion?.caja?.id
+  const inventarioQuery = useQuery({
+    queryKey: ['caja-inventario', cajaId],
+    queryFn: () => cajasApi.inventario(cajaId!),
+    enabled: !!cajaId,
+    staleTime: 1000 * 30,
+  })
+
+  /**
+   * Inventario con el que trabajan los paneles de billetes.
+   *
+   * `undefined` apaga la opción de detallar: sin turno abierto, un desglose se
+   * guardaría colgando de ningún cajón y ningún inventario lo leería. Con turno
+   * pero sin datos todavía, un objeto vacío deja detallar igual y simplemente
+   * no sugiere nada.
+   */
+  const inventario = cajaId ? (inventarioQuery.data ?? {}) : undefined
 
   const { data: sucursales = [] } = useQuery({
     queryKey: ['sucursales-activas'], queryFn: catalogosApi.sucursalesActivas, staleTime: 1000 * 60 * 10,
@@ -317,6 +377,17 @@ export default function NuevaVenta() {
         cotizacion_id: cotizacionId,
         // El backend lo topa al total y valida que el saldo alcance
         saldo_aplicado: usarSaldo && saldoAplicable > 0 ? saldoAplicable : null,
+        // Solo cuando el cobro se reparte, o cuando se detallaron los billetes
+        // de un cobro en efectivo. Con un método único y sin desglose el backend
+        // deduce la línea por el total y no hace falta mandar nada.
+        pagos: metodo === 'mixto'
+          ? lineasPago
+          : metodo === 'efectivo' && billetesEfectivo
+            ? [{ metodo: 'efectivo' as const, monto: porCobrar, denominaciones: billetesEfectivo }]
+            : null,
+        adelanto: metodo === 'credito' && adelanto > 0
+          ? { monto: adelanto, pagos: lineasAdelanto }
+          : null,
       })
     },
     onSuccess: (venta) => {
@@ -328,12 +399,28 @@ export default function NuevaVenta() {
       // La venta acaba de descontar stock: el catálogo del POS quedó viejo y es
       // justo lo primero que se vuelve a ver si se registra otra venta seguida.
       invalidarProductos(queryClient)
+      // Y el cajón cambió: el inventario de billetes alimenta la sugerencia de
+      // cambio de la venta siguiente, que suele ser inmediata.
+      queryClient.invalidateQueries({ queryKey: ['caja-inventario'] })
+      queryClient.invalidateQueries({ queryKey: ['mi-sesion'] })
       // La cotización acaba de quedar convertida
       if (cotizacionId) queryClient.invalidateQueries({ queryKey: ['cotizaciones'] })
       navigate('/ventas')
     },
     onError: (err) => {
-      if (isAxiosError(err) && err.response?.status === 422) toast.error(err.response.data?.message ?? 'Revisa los items de la venta')
+      if (!isAxiosError(err)) { toast.error('No se pudo registrar la venta'); return }
+
+      // No hay turno de caja abierto. El backend manda cuáles puede abrir esta
+      // persona para ofrecerlo aquí mismo: mandarla a buscar el módulo con un
+      // cliente delante sería el peor momento posible.
+      if (err.response?.status === 409 && err.response.data?.codigo === 'caja_cerrada') {
+        const cajas = err.response.data?.cajas_disponibles ?? []
+        setAbrirCaja(cajas[0] ?? null)
+        toast.error(err.response.data?.message ?? 'No hay una caja abierta')
+        return
+      }
+
+      if (err.response?.status === 422) toast.error(err.response.data?.message ?? 'Revisa los items de la venta')
       else toast.error('No se pudo registrar la venta')
     },
   })
@@ -346,6 +433,27 @@ export default function NuevaVenta() {
       if (c.descuento > c.precio_unitario * c.cantidad) { toast.error(`El descuento de "${c.descripcion}" supera su subtotal`); return }
     }
     if (metodo === 'credito' && !cliente) { toast.error('Selecciona o crea un cliente para registrar el crédito'); return }
+
+    // Se avisa aquí y no en el backend porque allá el rechazo tira la venta
+    // entera: mejor que no salga a que salga y vuelva con error.
+    if (metodo === 'mixto' && Math.abs(faltaCobro) >= 0.01) {
+      toast.error(faltaCobro > 0
+        ? `Faltan ${q(faltaCobro)} por repartir entre las formas de pago`
+        : `El reparto se pasa ${q(Math.abs(faltaCobro))} del total a cobrar`)
+      return
+    }
+
+    if (metodo === 'credito' && adelanto > 0) {
+      if (adelanto > adelantoMaximo) {
+        toast.error('El adelanto no puede cubrir todo lo que se fía')
+        return
+      }
+      if (Math.abs(faltaAdelanto) >= 0.01) {
+        toast.error('Indica con qué se pagó el adelanto')
+        return
+      }
+    }
+
     guardar.mutate()
   }
 
@@ -360,6 +468,46 @@ export default function NuevaVenta() {
    */
   const saldoDisponible = Math.max(0, Number(cliente?.saldo_favor ?? 0))
   const saldoAplicable = Math.min(saldoDisponible, totales.total)
+  const saldoUsado = usarSaldo && saldoAplicable > 0 ? saldoAplicable : 0
+
+  /** Lo que el cliente entrega de verdad: el total menos lo que cubrió su saldo. */
+  const porCobrar = Math.round((totales.total - saldoUsado) * 100) / 100
+  const faltaCobro = faltantePara(lineasPago, porCobrar)
+  const faltaAdelanto = faltantePara(lineasAdelanto, adelanto)
+  /** Tope del adelanto: dejarlo llegar al total convertiría el crédito en una venta de contado. */
+  const adelantoMaximo = Math.max(0, Math.round((porCobrar - 0.01) * 100) / 100)
+
+  /**
+   * El desglose solo existe mientras el método sea mixto, y el adelanto mientras
+   * sea crédito. Se limpia aquí y no en un efecto porque es consecuencia directa
+   * del clic: cambiar de método con las líneas puestas mandaría un reparto que
+   * ya no corresponde a lo que se cobra.
+   */
+  const cambiarMetodo = (nuevo: MetodoPago) => {
+    setMetodo(nuevo)
+    if (nuevo !== 'mixto') setLineasPago([])
+    if (nuevo !== 'credito') { setAdelanto(0); setLineasAdelanto([]) }
+  }
+
+  /**
+   * Con una sola línea el reparto todavía no se ha hecho, así que sigue al total
+   * mientras cambia el carrito. En cuanto hay dos o más son cifras que alguien
+   * escribió: no se tocan, y si dejan de cuadrar se avisa en lugar de corregirlas
+   * por su cuenta.
+   */
+  useEffect(() => {
+    if (metodo !== 'mixto') return
+    setLineasPago((prev) => (
+      prev.length <= 1 ? [{ metodo: prev[0]?.metodo ?? 'efectivo', monto: porCobrar }] : prev
+    ))
+  }, [metodo, porCobrar])
+
+  useEffect(() => {
+    if (adelanto <= 0) { setLineasAdelanto([]); return }
+    setLineasAdelanto((prev) => (
+      prev.length <= 1 ? [{ metodo: prev[0]?.metodo ?? 'efectivo', monto: adelanto }] : prev
+    ))
+  }, [adelanto])
 
   const bloqueSaldo = saldoDisponible > 0 && (
     <div className="venta-credito-aviso" style={{ display: 'grid', gap: 6 }}>
@@ -373,6 +521,139 @@ export default function NuevaVenta() {
           {saldoAplicable < totales.total && <> y quedan {q(totales.total - saldoAplicable)} por cobrar</>}
           {saldoDisponible > totales.total && <>. Le sobrarán {q(saldoDisponible - totales.total)} a favor</>}.
         </span>
+      )}
+    </div>
+  )
+
+  /**
+   * Reparto del cobro mixto.
+   *
+   * Es lo que antes se perdía: la venta guardaba la palabra "mixto" y nadie
+   * podía saber después cuánto de ese dinero fue efectivo.
+   */
+  const bloqueCobro = metodo === 'mixto' && porCobrar > 0 && (
+    <div className="venta-credito-aviso" style={{ display: 'grid', gap: 8 }}>
+      <span style={{ fontSize: 12, fontWeight: 600 }}>
+        ¿Cómo paga los {q(porCobrar)}?
+        {saldoUsado > 0 && <span className="muted" style={{ fontWeight: 400 }}> · {q(saldoUsado)} los cubre su saldo</span>}
+      </span>
+      <DesglosePago total={porCobrar} lineas={lineasPago} onChange={setLineasPago} inventario={inventario} />
+    </div>
+  )
+
+  /**
+   * Adelanto de una venta a crédito.
+   *
+   * Evita el camino de antes: registrar la venta, ir al módulo de créditos y
+   * meter el abono a mano. El capital del crédito sigue siendo el total y esto
+   * entra como abono del primer día.
+   */
+  const bloqueAdelanto = metodo === 'credito' && cliente && totales.total > 0 && (
+    <div className="venta-credito-aviso" style={{ display: 'grid', gap: 8 }}>
+      <label className="form-check">
+        <input
+          type="checkbox"
+          checked={adelanto > 0}
+          onChange={(e) => setAdelanto(e.target.checked ? Math.min(adelantoMaximo, Math.round(porCobrar / 2)) : 0)}
+        />
+        ¿Dejó un adelanto?
+      </label>
+
+      {adelanto > 0 && (
+        <>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <span className="muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>Adelanto</span>
+            <input
+              className="form-input tnum"
+              style={{ flex: 1 }}
+              type="number"
+              min={0}
+              max={adelantoMaximo}
+              step="0.01"
+              inputMode="decimal"
+              value={adelanto}
+              onChange={(e) => setAdelanto(Math.max(0, Number(e.target.value) || 0))}
+            />
+          </div>
+
+          {adelanto > adelantoMaximo ? (
+            <span style={{ fontSize: 11.5, lineHeight: 1.5, color: 'var(--neg)' }}>
+              El adelanto no puede cubrir todo lo que se fía. Si ya pagó completo, cobra la venta con su
+              forma de pago en vez de como crédito.
+            </span>
+          ) : (
+            <DesglosePago
+              total={adelanto}
+              lineas={lineasAdelanto}
+              onChange={setLineasAdelanto}
+              nota={`Quedará un crédito de ${q(totales.total)} con ${q(adelanto)} ya abonados: ${q(porCobrar - adelanto)} por cobrar.`}
+            />
+          )}
+        </>
+      )}
+    </div>
+  )
+
+  /**
+   * Aviso de caja cerrada.
+   *
+   * Solo aparece cuando ya existe alguna caja —es decir, cuando el módulo está
+   * en uso— y no hay turno abierto. Se muestra antes de cobrar, no después de
+   * que falle, y trae el botón para abrirla sin salir de la pantalla.
+   */
+  const sinCaja = !miSesion.data?.sesion && (miSesion.data?.cajas_disponibles.length ?? 0) > 0
+
+  // Opera más de una caja abierta a la vez: el backend no adivina a cuál imputar
+  // el dinero, porque equivocarse descuadra las dos. Hasta que la pantalla
+  // permita elegir, lo que toca es cerrar la que no se esté usando.
+  const cajaAmbigua = isAxiosError(miSesion.error) && miSesion.error.response?.status === 409
+
+  const bloqueCaja = cajaAmbigua ? (
+    <div className="venta-credito-aviso">
+      <AlertCircle size={15} />
+      <span style={{ flex: 1 }}>
+        Tienes <b>más de una caja abierta</b> y no se puede saber en cuál estás cobrando.
+        Cierra la que no estés usando desde <b>Caja</b>.
+      </span>
+    </div>
+  ) : sinCaja && (
+    <div className="venta-credito-aviso">
+      <AlertCircle size={15} />
+      <span style={{ flex: 1 }}>
+        No hay caja abierta. Los cobros en <b>efectivo</b> no se van a poder registrar.
+      </span>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => setAbrirCaja(miSesion.data!.cajas_disponibles[0])}
+      >
+        Abrir caja
+      </button>
+    </div>
+  )
+
+  /**
+   * Detalle por billete de un cobro en efectivo simple.
+   *
+   * Va plegado por defecto. El caso de "hay cola y no da tiempo" es el normal, y
+   * el total de la caja no depende de esto: lo que no se detalle queda en la
+   * lista de pendientes del turno y se puede llenar después.
+   */
+  const bloqueBilletes = metodo === 'efectivo' && porCobrar > 0 && inventario !== undefined && (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <label className="form-check">
+        <input
+          type="checkbox"
+          checked={detallarEfectivo}
+          onChange={(e) => { setDetallarEfectivo(e.target.checked); if (!e.target.checked) setBilletesEfectivo(null) }}
+        />
+        Detallar billetes <span className="muted" style={{ fontSize: 11 }}>· opcional</span>
+      </label>
+
+      {detallarEfectivo && (
+        <div className="venta-credito-aviso" style={{ display: 'grid', gap: 10 }}>
+          <CobroEfectivo monto={porCobrar} onChange={setBilletesEfectivo} inventario={inventario} />
+        </div>
       )}
     </div>
   )
@@ -407,7 +688,7 @@ export default function NuevaVenta() {
   const bloqueMetodos = (
     <div className="metodo-grid pos-metodos">
       {METODOS.map(({ value, icon: Icon }) => (
-        <button type="button" key={value} className="metodo-pill" data-on={metodo === value} onClick={() => setMetodo(value)}>
+        <button type="button" key={value} className="metodo-pill" data-on={metodo === value} onClick={() => cambiarMetodo(value)}>
           <Icon size={16} />
           <span>{METODO_LABEL[value]}</span>
         </button>
@@ -646,9 +927,19 @@ export default function NuevaVenta() {
                     </div>
                   )}
 
+                  {/* Antes que nada: si no hay turno abierto, el efectivo no se
+                      va a poder cobrar y conviene saberlo ya, no al confirmar. */}
+                  {bloqueCaja}
+
                   {/* Debajo del método de pago: el saldo es una forma de cubrir
                       parte del total, y aquí es donde se decide cómo se paga. */}
                   {bloqueSaldo}
+
+                  {/* Después del saldo: lo que el cliente entrega es el total
+                      menos lo que su saldo ya cubrió. */}
+                  {bloqueCobro}
+                  {bloqueBilletes}
+                  {bloqueAdelanto}
 
                   <textarea className="form-textarea" rows={2} value={observaciones} onChange={(e) => setObservaciones(e.target.value)} placeholder="Observaciones (opcional)…" />
 
@@ -825,7 +1116,12 @@ export default function NuevaVenta() {
                 <div className="resumen-total"><span>Total</span><span className="tnum">{q(totales.total)}</span></div>
                 <div className="resumen-row"><span className="muted">Método</span><span className="badge"><span className="b-dot" />{METODO_LABEL[metodo]}</span></div>
                 {metodo === 'credito' && <div className="muted" style={{ fontSize: 11, lineHeight: 1.5 }}>La venta quedará <strong>pendiente</strong> y se creará un crédito por el total.</div>}
+                {bloqueCaja}
+
                 {bloqueSaldo}
+                {bloqueCobro}
+                {bloqueBilletes}
+                {bloqueAdelanto}
 
                 <button className="btn btn-primary" style={{ marginTop: 4, height: 42 }} onClick={submit} disabled={guardar.isPending || cart.length === 0}>
                   {guardar.isPending ? <Loader2 size={15} className="spin" /> : <ShoppingCart size={15} />} Registrar venta
@@ -838,6 +1134,15 @@ export default function NuevaVenta() {
       )}
 
       <CrearClienteRapido open={crearCliente} onClose={() => setCrearCliente(false)} onCreated={(c) => { setCliente(c); setClienteQuery('') }} />
+
+      {/* Al abrir la caja se reintenta el cobro solo: el cliente sigue ahí y el
+          carrito no se tocó. */}
+      <AbrirCaja
+        open={abrirCaja !== null}
+        onClose={() => setAbrirCaja(null)}
+        caja={abrirCaja}
+        onAbierta={() => { if (cart.length > 0) guardar.mutate() }}
+      />
     </>
   )
 }

@@ -1,4 +1,5 @@
 import type { Paginado } from './producto'
+import type { LineaPagoPayload } from './venta'
 
 /**
  * `activo` y `abonado` son los estados abiertos: el crédito sigue por cobrar,
@@ -96,4 +97,11 @@ export interface RegistrarPagoPayload {
   tipo: PagoTipo
   observaciones?: string | null
   fecha_pago?: string | null
+  /**
+   * Con qué se pagó. Sus líneas deben sumar el monto. Si se omite, el backend
+   * asume efectivo, que es como se registraron todos los abonos hasta ahora.
+   *
+   * No admite `credito`: un crédito no se paga con otro crédito.
+   */
+  pagos?: LineaPagoPayload[] | null
 }

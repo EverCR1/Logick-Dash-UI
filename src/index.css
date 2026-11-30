@@ -3936,3 +3936,114 @@ input.rango-date { width: 138px; }
 
 /* Nombre de variante que repite lo que su atributo ya va a anexar. */
 [data-repetido] { color: var(--warn); }
+
+/* ── Denominaciones ────────────────────────────────────────────────────────
+   Cuadrícula para contar billetes y monedas a golpe de clic.
+
+   Cada pieza lleva el color real de su denominación —quien cobra ya asocia
+   naranja con el Q50— pero no su dibujo: a 46px el detalle de un billete es
+   ruido y un Q50 y un Q100 vuelven a parecerse, que es el error que se busca
+   evitar cuando hay prisa. El número grande hace el resto.                   */
+
+:root {
+  --den-5:    #7E57C2;  /* lila    */
+  --den-10:   #CE2F2F;  /* rojo    */
+  --den-20:   #1C5FA8;  /* azul    */
+  --den-50:   #E2622B;  /* naranja */
+  --den-100:  #7A5341;  /* café    */
+  /* Los tres metales, bien separados: dos amarillos parecidos obligarían a leer
+     el número para distinguir las monedas, que es justo lo que se evita. */
+  --den-1:    #D1A520;  /* oro: amarillo */
+  --den-050:  #A05A2C;  /* bronce: cobrizo */
+  --den-025:  #96A0A8;  /* plata: gris */
+}
+
+/* Los mismos colores aclarados. Sobre fondo oscuro un café o un azul profundos
+   se pierden, y un tinte suyo al 15% es indistinguible del fondo. */
+[data-theme="dark"] {
+  --den-5:    #B39DDB;
+  --den-10:   #F07171;
+  --den-20:   #6FA8E8;
+  --den-50:   #F59563;
+  --den-100:  #C2997E;
+  --den-1:    #ECC94B;  /* oro */
+  --den-050:  #CC8A50;  /* bronce */
+  --den-025:  #C3CDD5;  /* plata */
+}
+
+.den-grid {
+  display: grid; gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+}
+.den-item { position: relative; }
+
+.den-pieza {
+  position: relative; width: 100%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--den-color, var(--border));
+  background: var(--bg-elev-1);
+  color: var(--text); cursor: pointer;
+  font-weight: 700; letter-spacing: -0.01em;
+  transition: border-color .12s, box-shadow .12s, transform .08s;
+}
+.den-pieza[data-tipo="billete"] { height: 46px; border-radius: 7px; font-size: 14px; }
+.den-pieza[data-tipo="moneda"]  { height: 46px; border-radius: 50%; font-size: 12.5px; }
+
+.den-pieza[data-den="5"]    { --den-color: var(--den-5); }
+.den-pieza[data-den="10"]   { --den-color: var(--den-10); }
+.den-pieza[data-den="20"]   { --den-color: var(--den-20); }
+.den-pieza[data-den="50"]   { --den-color: var(--den-50); }
+.den-pieza[data-den="100"]  { --den-color: var(--den-100); }
+.den-pieza[data-den="1"]    { --den-color: var(--den-1); }
+.den-pieza[data-den="0.5"]  { --den-color: var(--den-050); }
+.den-pieza[data-den="0.25"] { --den-color: var(--den-025); }
+
+/* El color va como tinte sobre el fondo del tema y no como relleno sólido: así
+   el número conserva el contraste del tema en claro y en oscuro. La opacidad
+   sube en oscuro porque allá el color parte de un fondo que ya es oscuro. */
+.den-pieza::before {
+  content: ''; position: absolute; inset: 0;
+  background: var(--den-color); opacity: .16; pointer-events: none;
+  border-radius: inherit;
+}
+[data-theme="dark"] .den-pieza::before { opacity: .22; }
+
+/* Barrido diagonal: es lo que hace que una moneda se lea como metal y no como
+   un círculo de color. */
+.den-pieza[data-tipo="moneda"]::before {
+  background: linear-gradient(140deg, var(--den-color) 0%, transparent 48%, var(--den-color) 100%);
+  opacity: .34;
+}
+[data-theme="dark"] .den-pieza[data-tipo="moneda"]::before { opacity: .40; }
+
+.den-valor { position: relative; z-index: 1; }
+
+.den-pieza:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--den-color) 35%, transparent); }
+.den-pieza:active { transform: scale(.96); }
+
+/* Marcada: el color sube de intensidad en vez de cambiar de borde, para que la
+   diferencia se note de reojo sin tener que leer el contador. */
+.den-pieza[data-activa="true"]::before { opacity: .34; }
+[data-theme="dark"] .den-pieza[data-activa="true"]::before { opacity: .42; }
+.den-pieza[data-tipo="moneda"][data-activa="true"]::before { opacity: .55; }
+[data-theme="dark"] .den-pieza[data-tipo="moneda"][data-activa="true"]::before { opacity: .62; }
+
+/* Se está entregando más de lo que el sistema cree que hay. Como el desglose es
+   opcional el inventario puede ir corto: es un aviso, nunca un bloqueo. */
+.den-pieza[data-excede="true"] { border-color: var(--warn); border-style: dashed; }
+
+.den-cantidad {
+  position: absolute; top: -7px; right: -7px; z-index: 2;
+  min-width: 19px; height: 19px; padding: 0 5px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 10px; background: var(--accent); color: var(--text-on-accent);
+  font-size: 11px; font-weight: 700;
+}
+.den-menos {
+  position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+  z-index: 2;
+  width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
+  border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg-elev-2); color: var(--text-muted); cursor: pointer;
+}
+.den-menos:hover { color: var(--neg); border-color: var(--neg); }

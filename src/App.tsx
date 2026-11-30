@@ -41,6 +41,7 @@ const NuevaVenta = lazy(() => import('@/features/ventas/NuevaVenta'))
 const CotizacionesPage = lazy(() => import('@/features/cotizaciones/CotizacionesPage'))
 const DevolucionesPage = lazy(() => import('@/features/devoluciones/DevolucionesPage'))
 const NuevaCotizacion = lazy(() => import('@/features/cotizaciones/NuevaCotizacion'))
+const CajasPage = lazy(() => import('@/features/caja/CajasPage'))
 
 // Aplana los items de navegación; el dashboard tiene su propia página, el resto
 // son placeholders hasta que construyamos cada módulo.
@@ -66,6 +67,7 @@ const PAGINAS: Record<string, React.ComponentType> = {
   '/ventas': VentasPage,
   '/cotizaciones': CotizacionesPage,
   '/devoluciones': DevolucionesPage,
+  '/cajas': CajasPage,
 }
 
 function CargandoPagina() {

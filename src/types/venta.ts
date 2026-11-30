@@ -156,6 +156,36 @@ export interface VentaItemPayload {
   referencia?: string | null
 }
 
+/**
+ * Lo que el cliente puede entregar de verdad.
+ *
+ * No incluye `credito` ni `saldo`: esos no los elige quien cobra, los deduce el
+ * backend según si la venta quedó fiada y cuánto cubrió el saldo a favor.
+ */
+export type MetodoCobro = 'efectivo' | 'tarjeta' | 'transferencia'
+
+export const METODOS_COBRO: MetodoCobro[] = ['efectivo', 'tarjeta', 'transferencia']
+
+/** Cuántos billetes o monedas de una denominación entraron (+) o salieron (−). */
+export interface DenominacionPayload {
+  denominacion: number
+  cantidad: number
+}
+
+/**
+ * Una forma de pago usada en un cobro.
+ *
+ * Varias líneas = pago mixto. Es lo que permite saber cuánto efectivo entró de
+ * verdad: antes la palabra "mixto" no decía nada del reparto.
+ */
+export interface LineaPagoPayload {
+  metodo: MetodoCobro
+  monto: number
+  /** Nº de boleta, últimos 4 de la tarjeta, referencia de la transferencia. */
+  referencia?: string | null
+  denominaciones?: DenominacionPayload[] | null
+}
+
 export interface StoreVentaPayload {
   items: VentaItemPayload[]
   cliente_id?: number | null
@@ -170,6 +200,17 @@ export interface StoreVentaPayload {
    * rechaza la venta si el saldo no alcanza.
    */
   saldo_aplicado?: number | null
+  /**
+   * Desglose del cobro. Sus líneas deben sumar lo que el cliente entregó —el
+   * total menos el saldo aplicado—, o el backend rechaza la venta entera.
+   * Si se omite, el backend deduce una sola línea por el total.
+   */
+  pagos?: LineaPagoPayload[] | null
+  /**
+   * Lo que dejó pagado al llevarse una venta a crédito. El capital del crédito
+   * sigue siendo el total: esto entra como abono del primer día.
+   */
+  adelanto?: { monto: number; pagos?: LineaPagoPayload[] | null } | null
 }
 
 // ── Repetir una venta ────────────────────────────────────────────────────────

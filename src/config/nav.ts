@@ -57,6 +57,7 @@ export const NAV: NavEntry[] = [
     label: 'Operaciones',
     items: [
       { to: '/ventas', label: 'Ventas', icon: 'Cart', roles: GESTION_OPERACIONES },
+      { to: '/cajas', label: 'Caja', icon: 'Cash', roles: GESTION_OPERACIONES },
       { to: '/cotizaciones', label: 'Cotizaciones', icon: 'FileText', roles: GESTION_OPERACIONES },
       { to: '/creditos', label: 'Créditos', icon: 'Card', roles: GESTION_OPERACIONES },
       // Se entra desde Ventas: una devolución siempre parte de una venta

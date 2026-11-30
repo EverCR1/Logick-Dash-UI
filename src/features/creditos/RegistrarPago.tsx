@@ -6,7 +6,10 @@ import { Loader2, HandCoins, CheckCircle2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { creditosApi } from '@/lib/api'
 import { q, fmtFecha, fechaLocal } from '@/lib/format'
+import { DesglosePago } from '../ventas/DesglosePago'
+import { faltantePara } from '@/lib/pagos'
 import type { Credito, PagoTipo } from '@/types/credito'
+import type { LineaPagoPayload } from '@/types/venta'
 
 const hoy = () => fechaLocal()
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -18,14 +21,31 @@ export function RegistrarPago({ open, onClose, credito }: { open: boolean; onClo
   const [fecha, setFecha] = useState(hoy())
   const [observaciones, setObservaciones] = useState('')
   const [error, setError] = useState('')
+  // Con qué paga. No se ofrece crédito: un crédito no se paga con otro crédito.
+  const [lineas, setLineas] = useState<LineaPagoPayload[]>([])
 
   const restante = Number(credito?.capital_restante ?? 0)
   const capital = Number(credito?.capital ?? 0) || restante
   const pct = useMemo(() => (capital > 0 ? Math.round(((capital - restante) / capital) * 100) : 0), [capital, restante])
 
+  /** Lo que de verdad se va a abonar, que en un pago total lo fija el restante. */
+  const montoEfectivo = round2(tipo === 'pago_total' ? restante : Number(monto) || 0)
+  const faltaReparto = faltantePara(lineas, montoEfectivo)
+
   useEffect(() => {
-    if (open) { setMonto(''); setTipo('abono'); setFecha(hoy()); setObservaciones(''); setError('') }
+    if (open) { setMonto(''); setTipo('abono'); setFecha(hoy()); setObservaciones(''); setError(''); setLineas([]) }
   }, [open, credito])
+
+  /**
+   * Con una sola forma de pago todavía no hay reparto, así que sigue al monto
+   * mientras se teclea. Con dos o más son cifras escritas a mano y no se tocan.
+   */
+  useEffect(() => {
+    if (montoEfectivo <= 0) { setLineas([]); return }
+    setLineas((prev) => (
+      prev.length <= 1 ? [{ metodo: prev[0]?.metodo ?? 'efectivo', monto: montoEfectivo }] : prev
+    ))
+  }, [montoEfectivo])
 
   const elegirTipo = (t: PagoTipo) => {
     setTipo(t); setError('')
@@ -50,6 +70,7 @@ export function RegistrarPago({ open, onClose, credito }: { open: boolean; onClo
       tipo,
       observaciones: observaciones.trim() || null,
       fecha_pago: fecha || null,
+      pagos: lineas.length ? lineas : null,
     }),
     onSuccess: () => {
       toast.success('Pago registrado')
@@ -72,6 +93,12 @@ export function RegistrarPago({ open, onClose, credito }: { open: boolean; onClo
     const m = tipo === 'pago_total' ? restante : Number(monto)
     if (!m || m <= 0) { setError('Ingresa un monto mayor a Q0.00'); return }
     if (m > restante + 0.005) { setError(`El máximo permitido es ${q(restante)}`); return }
+    if (Math.abs(faltaReparto) >= 0.01) {
+      setError(faltaReparto > 0
+        ? `Faltan ${q(faltaReparto)} por repartir entre las formas de pago`
+        : `El reparto se pasa ${q(Math.abs(faltaReparto))} del monto`)
+      return
+    }
     guardar.mutate()
   }
 
@@ -139,6 +166,15 @@ export function RegistrarPago({ open, onClose, credito }: { open: boolean; onClo
                     </button>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Con qué paga. Hasta ahora no se guardaba, así que no había forma
+                de saber si ese dinero entró al cajón o al banco. */}
+            {montoEfectivo > 0 && (
+              <div className="form-field col-2">
+                <label>Forma de pago</label>
+                <DesglosePago total={montoEfectivo} lineas={lineas} onChange={setLineas} />
               </div>
             )}
 
