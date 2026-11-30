@@ -68,6 +68,9 @@ const fechaStr = (s?: string | null) => s ? new Date(s).toLocaleString('es-GT', 
 export function ComprobanteVentaPDF({ venta }: { venta: Venta }) {
   const estado = ESTADO_VENTA[venta.estado]
   const metodoColor = METODO_COLOR_PDF[venta.metodo_pago] ?? { bg: C.soft, text: C.muted }
+  // Vacío en las ventas anteriores al control de caja, que no guardaron el
+  // reparto. Donde está, sustituye a la palabra suelta "Mixto".
+  const desglose = venta.desglose_pago ?? []
   return (
     <Document title={`Comprobante ${venta.numero_venta}`} author={brand.name}>
       <Page size="LETTER" style={s.page}>
@@ -85,7 +88,10 @@ export function ComprobanteVentaPDF({ venta }: { venta: Venta }) {
           {/* Chips */}
           <View style={s.chips}>
             <Text style={[s.chip, estado?.tone === 'pos' ? s.chipOk : {}]}>{estado?.label ?? venta.estado}</Text>
-            <Text style={[s.chip, { backgroundColor: metodoColor.bg, borderColor: metodoColor.bg, color: metodoColor.text, fontFamily: 'Helvetica-Bold' }]}>{METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago}</Text>
+            <Text style={[s.chip, { backgroundColor: metodoColor.bg, borderColor: metodoColor.bg, color: metodoColor.text, fontFamily: 'Helvetica-Bold' }]}>
+              {METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago}
+              {desglose.length > 1 && ` · ${desglose.map((l) => METODO_LABEL[l.metodo] ?? l.metodo).join(' + ')}`}
+            </Text>
           </View>
 
           {/* Info cliente */}
@@ -131,6 +137,19 @@ export function ComprobanteVentaPDF({ venta }: { venta: Venta }) {
               <View style={s.totRow}><Text style={[s.totLabel, { color: C.neg }]}>Descuento</Text><Text style={[s.totVal, { color: C.neg }]}>- {fmt(venta.descuento_total)}</Text></View>
             )}
             <View style={s.grandRow}><Text style={s.grandLabel}>Total</Text><Text style={s.grandVal}>{fmt(venta.total)}</Text></View>
+
+            {/* Con una sola forma de pago el chip de arriba ya lo dice. Aquí
+                solo aparece cuando el pago se repartió, que es donde la palabra
+                "Mixto" se queda corta para quien recibe el comprobante. */}
+            {desglose.length > 1 && desglose.map((linea, i) => (
+              <View style={s.totRow} key={i}>
+                <Text style={s.totLabel}>
+                  {METODO_LABEL[linea.metodo] ?? linea.metodo}
+                  {linea.referencia ? ` (${linea.referencia})` : ''}
+                </Text>
+                <Text style={s.totVal}>{fmt(linea.monto)}</Text>
+              </View>
+            ))}
           </View>
 
           {/* Observaciones */}

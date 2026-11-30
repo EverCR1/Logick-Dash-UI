@@ -54,6 +54,14 @@ export interface Venta {
    * donde el método solo nombra cómo se pagó el resto.
    */
   saldo_aplicado: number
+  /**
+   * Con qué se cubrió el total, una línea por forma de pago.
+   *
+   * `metodo_pago` dice "mixto" y ahí se acaba la información; esto dice cuánto
+   * entró por cada vía. Llega vacío en los listados —no se carga la relación
+   * para no hacer una consulta por fila— y relleno en la ficha y el comprobante.
+   */
+  desglose_pago: { metodo: MetodoPago; monto: number; referencia: string | null }[]
   /** Solo en el detalle: las devoluciones con sus líneas. */
   devoluciones?: VentaDevolucion[]
 }

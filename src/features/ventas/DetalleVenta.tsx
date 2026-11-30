@@ -27,6 +27,14 @@ export function DetalleVenta({ open, onClose, ventaId }: { open: boolean; onClos
     if (!(await descargarComprobante(venta))) toast.error('No se pudo generar el comprobante')
   }
 
+  /**
+   * Formas de pago de la venta.
+   *
+   * Las ventas anteriores al control de caja no guardaron el reparto, así que
+   * puede venir vacío; donde hace falta se cae al comportamiento de antes.
+   */
+  const desglose = venta?.desglose_pago ?? []
+
   return (
     <Modal open={open} onOpenChange={(o) => !o && onClose()} size="lg"
       title={venta ? `Venta ${venta.numero_venta}` : 'Detalle de venta'}
@@ -42,7 +50,16 @@ export function DetalleVenta({ open, onClose, ventaId }: { open: boolean; onClos
           {/* Chips de estado */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className="badge" data-tone={badge?.tone}><span className="b-dot" />{badge?.label}</span>
-            <span className="badge" data-tone={METODO_TONE[venta.metodo_pago]}><CreditCard size={11} /> {METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago}</span>
+            <span className="badge" data-tone={METODO_TONE[venta.metodo_pago]}>
+              <CreditCard size={11} /> {METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago}
+              {/* "Mixto" a secas no dice nada. El resumen de arriba responde la
+                  pregunta inmediata; el detalle con montos va en los totales. */}
+              {desglose.length > 1 && (
+                <span style={{ fontWeight: 400 }}>
+                  {' · '}{desglose.map((l) => METODO_LABEL[l.metodo] ?? l.metodo).join(' + ')}
+                </span>
+              )}
+            </span>
             {/* Solo en pagos parciales: si el saldo cubrió todo, el método ya
                 dice "Saldo a favor". */}
             {Number(venta.saldo_aplicado) > 0 && venta.metodo_pago !== 'saldo' && (
@@ -80,19 +97,34 @@ export function DetalleVenta({ open, onClose, ventaId }: { open: boolean; onClos
             <div className="resumen-row"><span className="muted">Subtotal</span><span className="tnum">{q(venta.subtotal)}</span></div>
             {Number(venta.descuento_total) > 0 && <div className="resumen-row"><span className="muted">Descuento</span><span className="tnum" style={{ color: 'var(--neg)' }}>− {q(venta.descuento_total)}</span></div>}
             <div className="resumen-total"><span>Total</span><span className="tnum">{q(venta.total)}</span></div>
-            {/* Cuánto del total no entró por el método indicado, sino del saldo
-                que el cliente ya tenía a su favor. */}
-            {Number(venta.saldo_aplicado) > 0 && venta.metodo_pago !== 'saldo' && (
-              <>
-                <div className="resumen-row">
-                  <span className="muted">Pagado con saldo a favor</span>
-                  <span className="tnum">{q(venta.saldo_aplicado)}</span>
+            {/* Cómo se cubrió el total. Con una sola forma de pago no aporta
+                nada —la insignia de arriba ya lo dice— así que solo aparece
+                cuando el pago se repartió, que es cuando "mixto" se queda corto. */}
+            {desglose.length > 1 ? (
+              desglose.map((linea, i) => (
+                <div className="resumen-row" key={i}>
+                  <span className="muted">
+                    {METODO_LABEL[linea.metodo] ?? linea.metodo}
+                    {linea.referencia && <span style={{ fontSize: 11 }}> · {linea.referencia}</span>}
+                  </span>
+                  <span className="tnum">{q(linea.monto)}</span>
                 </div>
-                <div className="resumen-row">
-                  <span className="muted">Por {(METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago).toLowerCase()}</span>
-                  <span className="tnum">{q(Number(venta.total) - Number(venta.saldo_aplicado))}</span>
-                </div>
-              </>
+              ))
+            ) : (
+              /* Ventas anteriores al control de caja: no guardaron el reparto,
+                 así que el saldo aplicado se deduce de su propia columna. */
+              Number(venta.saldo_aplicado) > 0 && venta.metodo_pago !== 'saldo' && (
+                <>
+                  <div className="resumen-row">
+                    <span className="muted">Pagado con saldo a favor</span>
+                    <span className="tnum">{q(venta.saldo_aplicado)}</span>
+                  </div>
+                  <div className="resumen-row">
+                    <span className="muted">Por {(METODO_LABEL[venta.metodo_pago] ?? venta.metodo_pago).toLowerCase()}</span>
+                    <span className="tnum">{q(Number(venta.total) - Number(venta.saldo_aplicado))}</span>
+                  </div>
+                </>
+              )
             )}
             {Number(venta.total_devuelto) > 0 && (
               <>
