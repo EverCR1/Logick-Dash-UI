@@ -1,14 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
+import { Eye, Loader2 } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { cajasApi, usuariosApi } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
-import { q } from '@/lib/format'
+import { fmtFecha, q } from '@/lib/format'
 import { totalDe } from '@/lib/denominaciones'
 import { PanelDenominaciones } from './PanelDenominaciones'
+import type { UltimoCierre } from '@/types/caja'
 import type { DenominacionPayload } from '@/types/venta'
 
 interface Props {
@@ -42,12 +43,37 @@ export function AbrirCaja({ open, onClose, caja, onAbierta }: Props) {
   const totalContado = totalDe(billetes)
   const fondoFinal = contando ? totalContado : Number(fondo) || 0
 
+  // Casi siempre el turno arranca con lo mismo que dejó el anterior: se parte
+  // de lo que se contó al cerrar y solo se cambia lo que difiera.
+  const { data: cierre, isFetching: cargandoCierre } = useQuery({
+    queryKey: ['caja-ultimo-cierre', caja?.id],
+    queryFn: () => cajasApi.ultimoCierre(caja!.id),
+    enabled: open && !!caja,
+    staleTime: 0,
+  })
+  const precargado = useRef(false)
+
+  const partirDe = (c: UltimoCierre) => {
+    setFondo(c.fondo.toFixed(2))
+    setContando(c.denominaciones.length > 0)
+    setBilletes(c.denominaciones)
+    setError('')
+  }
+
   useEffect(() => {
     if (open) {
       setFondo(''); setOperadores([]); setObservaciones(''); setError('')
       setContando(false); setBilletes([])
+      precargado.current = false
     }
   }, [open])
+
+  useEffect(() => {
+    // Se espera a la respuesta fresca: la de caché puede ser de otro cierre.
+    if (!open || !cierre || cargandoCierre || precargado.current) return
+    precargado.current = true
+    partirDe(cierre)
+  }, [open, cierre, cargandoCierre])
 
   // Para elegir a quién más se le entrega la caja hoy. Si solo trabaja una
   // persona, la lista se deja vacía y queda ella sola.
@@ -103,6 +129,13 @@ export function AbrirCaja({ open, onClose, caja, onAbierta }: Props) {
         </button>
       </>}>
       <form id="abrir-caja-form" onSubmit={onSubmit} className="form-grid">
+        {cierre && (
+          <div className="form-field col-2">
+            <AvisoCierre c={cierre} onRestaurar={() => partirDe(cierre)}
+              onVaciar={() => { setFondo(''); setContando(false); setBilletes([]) }} />
+          </div>
+        )}
+
         <div className="form-field col-2">
           <label>Fondo inicial <span className="req">*</span></label>
           <div className="input-prefix" aria-disabled={contando}>
@@ -177,5 +210,53 @@ export function AbrirCaja({ open, onClose, caja, onAbierta }: Props) {
         {error && <div className="form-field col-2"><span className="form-error">{error}</span></div>}
       </form>
     </Modal>
+  )
+}
+
+/** De dónde sale lo precargado, y si conviene fiarse de ello. */
+function AvisoCierre({ c, onRestaurar, onVaciar }: {
+  c: UltimoCierre
+  onRestaurar: () => void
+  onVaciar: () => void
+}) {
+  const quien = c.cerrada_por ? ` por ${c.cerrada_por.nombres} ${c.cerrada_por.apellidos}` : ''
+  const devuelto = c.posteriores.cantidad > 0
+    ? <>, más {q(c.posteriores.monto)} que volvieron con la caja ya cerrada</>
+    : null
+
+  const acciones = (
+    <span style={{ display: 'inline-flex', gap: 10, marginTop: 2 }}>
+      <button type="button" className="link-btn" onClick={onRestaurar}>Volver a lo del cierre</button>
+      <button type="button" className="link-btn" onClick={onVaciar}>Empezar de cero</button>
+    </span>
+  )
+
+  if (c.completo) {
+    return (
+      <span className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, display: 'grid', gap: 2 }}>
+        <span>
+          Precargado con el cierre del {fmtFecha(c.fecha, true)}{quien}: {q(c.contado)}{devuelto}.
+          Si el cajón está igual, solo abre; si no, cambia lo que difiera.
+        </span>
+        {acciones}
+      </span>
+    )
+  }
+
+  // Sin billetes, o con parte del dinero sin detallar: el monto es fiable, el
+  // desglose no, así que se pide contar.
+  return (
+    <div className="aviso-inline" data-tono="warn">
+      <Eye size={13} />
+      <span style={{ display: 'grid', gap: 2 }}>
+        <span>
+          Precargado con el cierre del {fmtFecha(c.fecha, true)}{quien}: {q(c.contado)}{devuelto}.
+          {c.denominaciones.length === 0
+            ? ' Ese cierre no se contó por billete; si quieres el desglose, cuenta el cajón.'
+            : ` Los billetes conocidos suman ${q(totalDe(c.denominaciones))} de ${q(c.fondo)}: cuenta lo que falta.`}
+        </span>
+        {acciones}
+      </span>
+    </div>
   )
 }

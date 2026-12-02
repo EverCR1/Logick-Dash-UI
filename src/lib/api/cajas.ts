@@ -1,7 +1,7 @@
 import { apiClient } from './client'
 import type {
   AbrirCajaPayload, Arqueo, ArqueoPayload, Caja, DesgloseCaja, MiSesionResponse, MovimientoPendiente,
-  ReporteCaja, ResumenSesion, SesionAbiertaResumida, StoreCajaPayload,
+  ReporteCaja, ResumenSesion, SesionAbiertaResumida, StoreCajaPayload, UltimoCierre,
 } from '@/types/caja'
 import type { Inventario } from '@/lib/denominaciones'
 import type { DenominacionPayload } from '@/types/venta'
@@ -38,6 +38,14 @@ export const cajasApi = {
       `/cajas/${id}/abrir`, payload,
     )
     return data.sesion
+  },
+
+  /** Con qué quedó la caja al cerrar, para no contar de cero al abrir. Null si nunca cerró. */
+  ultimoCierre: async (id: number): Promise<UltimoCierre | null> => {
+    const { data } = await apiClient.get<{ success: boolean; ultimo_cierre: UltimoCierre | null }>(
+      `/cajas/${id}/ultimo-cierre`,
+    )
+    return data.ultimo_cierre
   },
 
   /**

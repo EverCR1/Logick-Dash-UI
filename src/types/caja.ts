@@ -94,6 +94,25 @@ export interface StoreCajaPayload {
   tipo: TipoCaja
 }
 
+/**
+ * Con qué quedó la caja del mostrador al cerrar su último turno.
+ *
+ * Es lo que se contó, no lo que el sistema esperaba. Sirve para precargar la
+ * apertura: casi siempre se abre con lo mismo que se cerró.
+ */
+export interface UltimoCierre {
+  fecha: string
+  cerrada_por: { id: number; nombres: string; apellidos: string } | null
+  contado: number
+  /** Lo que entró con la caja ya cerrada, como un traspaso devuelto. */
+  posteriores: { cantidad: number; monto: number }
+  /** `contado` más `posteriores`: lo que debería haber en el cajón al abrir. */
+  fondo: number
+  denominaciones: { denominacion: number; cantidad: number }[]
+  /** Si los billetes explican todo el fondo. Si no, hay que contar. */
+  completo: boolean
+}
+
 export interface AbrirCajaPayload {
   fondo_inicial: number
   /** Quien abre se agrega solo, así que puede ir vacío cuando trabaja una sola persona. */
