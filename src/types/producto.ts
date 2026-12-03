@@ -72,6 +72,8 @@ export interface ProductoFiltros {
   stock?: string
   sort?: string
   grupo_variante?: string
+  /** `sin`: los que no traen código, para etiquetarlos de una vez. */
+  codigo_barras?: 'sin' | 'con'
   page?: number
   per_page?: number
 }

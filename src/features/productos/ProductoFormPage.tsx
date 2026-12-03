@@ -11,6 +11,7 @@ import { CrearProveedorRapido } from './CrearProveedorRapido'
 import { CrearCategoriaRapida } from './CrearCategoriaRapida'
 import { VariantesVinculadas } from './VariantesVinculadas'
 import { CopiarVariante } from './CopiarVariante'
+import { CampoCodigoBarras } from './CampoCodigoBarras'
 import { VincularEnCreacion } from './VincularEnCreacion'
 import { grupoDestino, moverAlGrupo } from './variantes-utils'
 import { EjesVariantes } from './variantes/EjesVariantes'
@@ -89,6 +90,8 @@ export default function ProductoFormPage() {
   // la variante hermana de la que se copian los datos compartidos.
   const grupoFijado = !editar ? searchParams.get('grupo') : null
   const idModelo = !editar ? searchParams.get('desde') : null
+  // Llegando desde un código escaneado que no era de nadie: se crea con él puesto.
+  const codigoEscaneado = !editar ? (searchParams.get('codigo_barras') ?? '') : ''
 
   const { data: modelo } = useQuery({
     queryKey: ['producto-detalle', Number(idModelo)],
@@ -316,7 +319,7 @@ export default function ProductoFormPage() {
   // Puebla el formulario: vacío al crear, con los datos cuando llega el detalle
   useEffect(() => {
     if (editar && !producto) return
-    const inicioForm = producto ? desdeProducto(producto) : VACIO
+    const inicioForm = producto ? desdeProducto(producto) : { ...VACIO, codigo_barras: codigoEscaneado }
     const inicioCats = producto?.categorias.map((c) => c.id) ?? []
     // Con `en_nombre`: si no se lee aquí, abrir un producto y guardarlo sin
     // tocar nada volvería a marcar todos sus atributos como parte del nombre.
@@ -343,7 +346,7 @@ export default function ProductoFormPage() {
     // La huella se calcula de lo mismo que se acaba de cargar, así que justo
     // después de poblar el formulario no hay cambios pendientes.
     inicial.current = huella(inicioForm, inicioCats, attrs, !!inicioGrupo || attrs.length > 0, inicioGrupo, 0, [])
-  }, [editar, producto])
+  }, [editar, producto, codigoEscaneado])
 
   // Margen estimado: ((precio efectivo - compra) / compra) * 100.
   // El precio efectivo es el de oferta cuando está ingresado (es el que realmente
@@ -860,7 +863,8 @@ export default function ProductoFormPage() {
         {/* El código de barras es único por producto: en la matriz vive en cada fila */}
         {!enMatriz && (
           <Campo label="Código de barras" error={errores.codigo_barras}>
-            <input className="form-input" value={form.codigo_barras} onChange={(e) => set('codigo_barras', e.target.value)} aria-invalid={!!errores.codigo_barras} />
+            <CampoCodigoBarras value={form.codigo_barras} onChange={(v) => set('codigo_barras', v)}
+              productoId={producto?.id} invalido={!!errores.codigo_barras} />
           </Campo>
         )}
 

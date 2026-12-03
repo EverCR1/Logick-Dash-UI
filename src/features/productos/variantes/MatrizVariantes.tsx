@@ -415,6 +415,10 @@ function CampoMatriz({ campo, prefijo, valor, deshabilitado, error, onChange }: 
         aria-invalid={!!error}
         title={error}
         onChange={(e) => onChange(campo, e.target.value)}
+        // El lector termina cada código con Enter, que enviaría el formulario
+        // con la matriz a medio llenar.
+        onKeyDown={campo === 'codigo_barras' ? (e) => { if (e.key === 'Enter') e.preventDefault() } : undefined}
+        autoComplete={campo === 'codigo_barras' ? 'off' : undefined}
       />
       {error && <span className="matriz-error" title={error}>{error}</span>}
     </div>

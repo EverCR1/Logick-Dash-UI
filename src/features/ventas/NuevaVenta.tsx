@@ -9,6 +9,8 @@ import {
 } from 'lucide-react'
 import { Select } from '@/components/ui/Select'
 import { Pagination } from '@/components/ui/Pagination'
+import { BotonEscaner, CampoEscaner } from '@/components/ui/Escaner'
+import { useEscanerGlobal, useModoEscaner } from '@/lib/escaner'
 import { CrearClienteRapido } from './CrearClienteRapido'
 import { useAuth } from '@/lib/auth'
 import { ventasApi, catalogosApi, cotizacionesApi, cajasApi } from '@/lib/api'
@@ -337,6 +339,41 @@ export default function NuevaVenta() {
     const idKey = r.tipo === 'producto' ? 'producto_id' : 'servicio_id'
     return cart.find((c) => c[idKey] === r.id && c.tipo === r.tipo)?.cantidad ?? 0
   }
+
+  // ── Escáner ──────────────────────────────────────────────────────────────────
+  // Se enciende a mano: muchas veces se busca por nombre o SKU, y ahí sirve la
+  // búsqueda por texto. Encendido, cada código escaneado entra directo al ticket.
+  const [escaner, setEscaner] = useModoEscaner('venta')
+  const [escaneando, setEscaneando] = useState(false)
+
+  const cambiarEscaner = (activo: boolean) => { setEscaner(activo); setQuery('') }
+
+  const escanear = async (codigo: string) => {
+    setEscaneando(true)
+    try {
+      const r = await ventasApi.buscarPorCodigo(codigo)
+      if (!r) { toast.error(`Ningún producto tiene el código ${codigo}`); return }
+      if (!r.disponible) {
+        toast.error(r.motivo === 'sin_stock'
+          ? `"${r.producto.nombre}" no tiene stock`
+          : `"${r.producto.nombre}" está inactivo`)
+        return
+      }
+      // Quien escanea mira el producto y no la pantalla: el aviso confirma que
+      // entró y cuántos van. Si ya no hay más stock, `agregar` avisa por su cuenta.
+      const ya = cantEnCarrito(r.producto)
+      const lleno = r.producto.stock != null && ya >= r.producto.stock
+      agregar(r.producto)
+      if (!lleno) toast.success(r.producto.nombre, { description: ya > 0 ? `Van ${ya + 1}` : 'Agregado', duration: 1500 })
+    } catch {
+      toast.error('No se pudo buscar el código')
+    } finally {
+      setEscaneando(false)
+    }
+  }
+
+  // Por si el foco quedó fuera del campo, p. ej. tras tocar un botón del ticket.
+  useEscanerGlobal(escaner, escanear)
 
   // Controles extra de una línea manual: clasificación (producto/servicio) y costo
   const customMeta = (c: CartItem) => (
@@ -731,12 +768,17 @@ export default function NuevaVenta() {
                 <button className="tab" data-active={tabCat === 'producto'} onClick={() => setTabCat('producto')}>Productos</button>
                 <button className="tab" data-active={tabCat === 'servicio'} onClick={() => setTabCat('servicio')}>Servicios</button>
               </div>
-              <div className="toolbar-search" style={{ flex: 1, minWidth: 180 }}>
-                <Search size={15} />
-                <input placeholder="Buscar por nombre o SKU…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
-                {(catProductos.isFetching || catServicios.isFetching) && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
-                {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar"><X size={14} /></button>}
-              </div>
+              {escaner ? (
+                <CampoEscaner onEscanear={escanear} cargando={escaneando} />
+              ) : (
+                <div className="toolbar-search" style={{ flex: 1, minWidth: 180 }}>
+                  <Search size={15} />
+                  <input placeholder="Buscar por nombre, SKU o código…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+                  {(catProductos.isFetching || catServicios.isFetching) && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
+                  {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar"><X size={14} /></button>}
+                </div>
+              )}
+              <BotonEscaner activo={escaner} onCambiar={cambiarEscaner} />
               <button className="btn" onClick={agregarCustom}><Plus size={14} /> Personalizado</button>
             </div>
 
@@ -1023,12 +1065,17 @@ export default function NuevaVenta() {
                       <button className="tab" data-active={tab === 'producto'} onClick={() => setTab('producto')}>Productos</button>
                       <button className="tab" data-active={tab === 'servicio'} onClick={() => setTab('servicio')}>Servicios</button>
                     </div>
-                    <div className="toolbar-search" style={{ flex: 1, minWidth: 200 }}>
-                      <Search size={15} />
-                      <input placeholder={`Buscar ${tab === 'producto' ? 'productos' : 'servicios'}…`} value={query} onChange={(e) => setQuery(e.target.value)} />
-                      {busqueda.isFetching && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
-                      {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-                    </div>
+                    {escaner ? (
+                      <CampoEscaner onEscanear={escanear} cargando={escaneando} />
+                    ) : (
+                      <div className="toolbar-search" style={{ flex: 1, minWidth: 200 }}>
+                        <Search size={15} />
+                        <input placeholder={`Buscar ${tab === 'producto' ? 'productos' : 'servicios'}…`} value={query} onChange={(e) => setQuery(e.target.value)} />
+                        {busqueda.isFetching && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
+                        {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
+                      </div>
+                    )}
+                    <BotonEscaner activo={escaner} onCambiar={cambiarEscaner} />
                     <button className="btn" onClick={agregarCustom}><Plus size={14} /> Personalizado</button>
                   </div>
 

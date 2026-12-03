@@ -1,5 +1,6 @@
+import { isAxiosError } from 'axios'
 import { apiClient } from './client'
-import type { ClienteBusqueda, ParaRepetirResponse, ResultadoBusqueda, StoreVentaPayload, Venta, VentaFiltros, VentasResponse } from '@/types/venta'
+import type { ClienteBusqueda, ParaRepetirResponse, ProductoEscaneado, ResultadoBusqueda, StoreVentaPayload, Venta, VentaFiltros, VentasResponse } from '@/types/venta'
 
 export const ventasApi = {
   listar: async (filtros: VentaFiltros = {}): Promise<VentasResponse> => {
@@ -38,6 +39,20 @@ export const ventasApi = {
   cancelar: async (id: number): Promise<{ abonado: number }> => {
     const { data } = await apiClient.post<{ abonado_pendiente_de_devolver?: number }>(`/ventas/${id}/cancelar`)
     return { abonado: Number(data.abonado_pendiente_de_devolver ?? 0) }
+  },
+  /**
+   * El producto de un código escaneado, listo para el carrito. Null si ningún
+   * producto tiene ese código. Si existe pero no se puede vender, `motivo` dice
+   * por qué: con el cliente delante, "no hay stock" sirve y "no existe" confunde.
+   */
+  buscarPorCodigo: async (codigo: string): Promise<ProductoEscaneado | null> => {
+    try {
+      const { data } = await apiClient.get<{ success: boolean } & ProductoEscaneado>('/ventas/buscar/codigo', { params: { codigo } })
+      return { producto: data.producto, disponible: data.disponible, motivo: data.motivo }
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 404) return null
+      throw err
+    }
   },
   buscarProductos: async (query: string, limit = 12): Promise<ResultadoBusqueda[]> => {
     const { data } = await apiClient.get<{ success: boolean; productos: ResultadoBusqueda[] }>('/ventas/buscar/productos', { params: { query, limit } })

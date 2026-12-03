@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import { Select } from '@/components/ui/Select'
 import { Pagination } from '@/components/ui/Pagination'
+import { BotonEscaner, CampoEscaner } from '@/components/ui/Escaner'
+import { useEscanerGlobal, useModoEscaner } from '@/lib/escaner'
 import { CrearClienteRapido } from '../ventas/CrearClienteRapido'
 import { useAuth } from '@/lib/auth'
 import { cotizacionesApi, ventasApi, catalogosApi } from '@/lib/api'
@@ -197,6 +199,33 @@ export default function NuevaCotizacion() {
     return lineas.find((l) => l[idKey] === r.id && l.tipo === r.tipo)?.cantidad ?? 0
   }
 
+  // ── Escáner ──────────────────────────────────────────────────────────────────
+  // Igual que en la venta, salvo por el stock: un agotado se cotiza igual, solo
+  // se avisa. Lo único que no entra es un producto inactivo.
+  const [escaner, setEscaner] = useModoEscaner('cotizacion')
+  const [escaneando, setEscaneando] = useState(false)
+
+  const escanear = async (codigo: string) => {
+    setEscaneando(true)
+    try {
+      const r = await ventasApi.buscarPorCodigo(codigo)
+      if (!r) { toast.error(`Ningún producto tiene el código ${codigo}`); return }
+      if (r.motivo === 'inactivo') { toast.error(`"${r.producto.nombre}" está inactivo`); return }
+      const ya = cantEnTicket(r.producto)
+      agregar(r.producto)
+      toast.success(r.producto.nombre, {
+        description: r.motivo === 'sin_stock' ? 'Agregado · sin stock por ahora' : ya > 0 ? `Van ${ya + 1}` : 'Agregado',
+        duration: 1500,
+      })
+    } catch {
+      toast.error('No se pudo buscar el código')
+    } finally {
+      setEscaneando(false)
+    }
+  }
+
+  useEscanerGlobal(escaner, escanear)
+
   const totales = useMemo(() => {
     const subtotal = lineas.reduce((s, l) => s + l.precio_unitario * l.cantidad, 0)
     const descuento = lineas.reduce((s, l) => s + (l.descuento || 0), 0)
@@ -288,12 +317,17 @@ export default function NuevaCotizacion() {
               <button className="tab" data-active={tabCat === 'producto'} onClick={() => setTabCat('producto')}>Productos</button>
               <button className="tab" data-active={tabCat === 'servicio'} onClick={() => setTabCat('servicio')}>Servicios</button>
             </div>
-            <div className="toolbar-search" style={{ flex: 1, minWidth: 180 }}>
-              <Search size={15} />
-              <input placeholder="Buscar por nombre o SKU…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
-              {(catProductos.isFetching || catServicios.isFetching) && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
-              {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar"><X size={14} /></button>}
-            </div>
+            {escaner ? (
+              <CampoEscaner onEscanear={escanear} cargando={escaneando} />
+            ) : (
+              <div className="toolbar-search" style={{ flex: 1, minWidth: 180 }}>
+                <Search size={15} />
+                <input placeholder="Buscar por nombre, SKU o código…" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus />
+                {(catProductos.isFetching || catServicios.isFetching) && <Loader2 size={14} className="spin" style={{ color: 'var(--text-faint)' }} />}
+                {query && <button type="button" className="ts-clear" onClick={() => setQuery('')} aria-label="Limpiar"><X size={14} /></button>}
+              </div>
+            )}
+            <BotonEscaner activo={escaner} onCambiar={(v) => { setEscaner(v); setQuery('') }} />
             <button className="btn" onClick={agregarCustom}><Plus size={14} /> Personalizado</button>
           </div>
 

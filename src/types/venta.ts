@@ -142,6 +142,15 @@ export interface ResultadoBusqueda {
   vendidos?: number
 }
 
+/** Lo que devuelve escanear un código en la venta. */
+export interface ProductoEscaneado {
+  producto: ResultadoBusqueda
+  /** Si se puede agregar al carrito. */
+  disponible: boolean
+  /** Por qué no, cuando no se puede. */
+  motivo: 'inactivo' | 'sin_stock' | null
+}
+
 export interface ClienteBusqueda {
   id: number
   nombre: string

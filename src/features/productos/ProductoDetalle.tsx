@@ -4,9 +4,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
   Loader2, ChevronsLeft, Pencil, Ban, CheckCircle2, Truck, Barcode, MapPin, ShieldCheck,
-  Tag, ShoppingBag, TrendingUp, Boxes, CalendarDays, RefreshCw, AlertCircle, AlertTriangle, Trash2, Package, X, Star, Plus,
+  Tag, ShoppingBag, TrendingUp, Boxes, CalendarDays, RefreshCw, AlertCircle, AlertTriangle, Trash2, Package, X, Star, Plus, Printer,
 } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
+import { ImprimirEtiquetas } from './etiquetas/ImprimirEtiquetas'
 import { productosApi } from '@/lib/api'
 import { q, fmtFecha } from '@/lib/format'
 import { invalidarProductos } from '@/lib/cache'
@@ -23,6 +24,7 @@ export default function ProductoDetalle() {
   const queryClient = useQueryClient()
   const [confirmarEliminar, setConfirmarEliminar] = useState(false)
   const [lightbox, setLightbox] = useState<string | null>(null)
+  const [etiquetas, setEtiquetas] = useState(false)
 
   const { data: p, isLoading, isError, refetch } = useQuery({
     queryKey: ['producto', id],
@@ -77,6 +79,7 @@ export default function ProductoDetalle() {
           <button className="btn" disabled={cambiarEstado.isPending} onClick={() => cambiarEstado.mutate(activo ? 'inactivo' : 'activo')}>
             {activo ? <><Ban size={15} /> Desactivar</> : <><CheckCircle2 size={15} /> Activar</>}
           </button>
+          <button className="btn" onClick={() => setEtiquetas(true)}><Printer size={15} /> Etiquetas</button>
           <button className="btn btn-primary" onClick={() => navigate(`/productos/${p.id}/editar`)}><Pencil size={15} /> Editar producto</button>
         </div>
       </div>
@@ -177,6 +180,8 @@ export default function ProductoDetalle() {
           <img src={lightbox} alt="" style={{ maxWidth: '100%', maxHeight: '90vh', objectFit: 'contain', borderRadius: 10 }} onClick={(e) => e.stopPropagation()} />
         </div>
       )}
+
+      {etiquetas && <ImprimirEtiquetas iniciales={[p]} onClose={() => setEtiquetas(false)} />}
 
       <ConfirmDialog open={confirmarEliminar} onOpenChange={setConfirmarEliminar}
         title="Eliminar producto" description={`¿Eliminar "${p.nombre}"? Podrás restaurarlo, pero desaparecerá del catálogo.`}

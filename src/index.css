@@ -2581,6 +2581,12 @@ input.rango-date { width: 138px; }
 .toolbar-search input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 13px; }
 .toolbar-search input::placeholder { color: var(--text-faint); }
 
+/* Modo escáner: el campo se distingue del buscador para que se note que lo que
+   llegue se toma como código, no como texto a buscar. */
+.toolbar-search.escaner-campo { border-color: var(--accent); background: var(--accent-soft); }
+.toolbar-search.escaner-campo > svg:first-child { color: var(--accent); }
+.form-input[data-escuchando] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
 /* Celda de producto con miniatura */
 .cell-prod { display: flex; align-items: center; gap: 11px; }
 .cell-thumb {
@@ -4081,3 +4087,10 @@ input.rango-date { width: 138px; }
 .den-input:focus { outline: none; border-color: var(--accent); }
 .den-input::placeholder { color: var(--text-faint); font-weight: 500; }
 .den-input[data-excede="true"] { border-color: var(--warn); color: var(--warn); }
+
+/* Hoja de etiquetas: una fila por producto con cuántas imprimir */
+.etiqueta-linea {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-elev-1);
+}

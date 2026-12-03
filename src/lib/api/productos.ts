@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { apiClient } from './client'
 import type { ImagenProducto, Producto, ProductoAtributo, ProductoFiltros, ProductosResponse } from '@/types/producto'
 
@@ -80,6 +81,36 @@ export const productosApi = {
   obtener: async (id: number): Promise<Producto> => {
     const { data } = await apiClient.get<{ success: boolean; producto: Producto }>(`/productos/${id}`)
     return data.producto
+  },
+
+  /**
+   * El producto de un código escaneado, o null si ninguno lo tiene.
+   *
+   * Busca por código de barras y, si no, por SKU. Encuentra también inactivos y
+   * agotados: quien escanea necesita saber qué producto es.
+   */
+  porCodigo: async (codigo: string): Promise<Producto | null> => {
+    try {
+      const { data } = await apiClient.get<{ success: boolean; producto: Producto }>('/productos/por-codigo', { params: { codigo } })
+      return data.producto
+    } catch (err) {
+      if (isAxiosError(err) && err.response?.status === 404) return null
+      throw err
+    }
+  },
+
+  /** Crea el código de barras interno de un producto que no trae uno de fábrica. */
+  generarCodigo: async (id: number): Promise<string> => {
+    const { data } = await apiClient.post<{ success: boolean; codigo_barras: string }>(`/productos/${id}/codigo-barras`)
+    return data.codigo_barras
+  },
+
+  /** Crea el código de los elegidos que no lo tengan. Devuelve solo aquellos a los que se les creó. */
+  generarCodigos: async (ids: number[]): Promise<{ id: number; codigo_barras: string }[]> => {
+    const { data } = await apiClient.post<{ success: boolean; productos: { id: number; codigo_barras: string }[] }>(
+      '/productos/codigos-barras', { ids },
+    )
+    return data.productos
   },
 
   crear: async (payload: ProductoPayload): Promise<Producto> => {

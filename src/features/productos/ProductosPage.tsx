@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Loader2, Eye, Pencil, Trash2, LayoutGrid, List, Ban, CheckCircle2, X, Package, PackagePlus, CheckCircle, AlertTriangle, XCircle, Tag } from 'lucide-react'
+import { Loader2, Eye, Pencil, Trash2, LayoutGrid, List, Ban, CheckCircle2, X, Package, PackagePlus, CheckCircle, AlertTriangle, XCircle, Tag, Printer } from 'lucide-react'
 import { I } from '@/components/icons'
 import { Select } from '@/components/ui/Select'
 import { KpiGrid } from '@/components/ui/KpiGrid'
@@ -10,8 +10,11 @@ import { MultiSelect } from '@/components/ui/MultiSelect'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Lightbox } from '@/components/ui/Lightbox'
 import { BuscadorToolbar } from '@/components/ui/BuscadorToolbar'
+import { BotonEscaner, CampoEscaner } from '@/components/ui/Escaner'
+import { useEscanerGlobal, useModoEscaner } from '@/lib/escaner'
 import { Pagination } from '@/components/ui/Pagination'
 import { AjustarStock } from './AjustarStock'
+import { ImprimirEtiquetas } from './etiquetas/ImprimirEtiquetas'
 import { productosApi, catalogosApi } from '@/lib/api'
 import { useAutoPageSize } from '@/lib/hooks'
 import { invalidarProductos } from '@/lib/cache'
@@ -27,6 +30,7 @@ export default function ProductosPage() {
   const [searchParams] = useSearchParams()
 
   const [search, setSearch] = useState('')
+  const [etiquetas, setEtiquetas] = useState(false)
   const [searchDebounced, setSearchDebounced] = useState('')
   const [estado, setEstado] = useState('todos')
   const [stock, setStock] = useState('todos')
@@ -49,6 +53,30 @@ export default function ProductosPage() {
 
   const abrirNuevo = () => navigate('/productos/nuevo')
   const abrirEditar = (p: Producto) => navigate(`/productos/${p.id}/editar`)
+
+  // Con el lector: escanear abre el producto, sin pasar por la lista. Si el
+  // código no es de nadie, lo normal es que sea mercadería nueva, así que se
+  // ofrece crearla con el código ya puesto.
+  const [escaner, setEscaner] = useModoEscaner('productos')
+  const [escaneando, setEscaneando] = useState(false)
+
+  const escanear = async (codigo: string) => {
+    setEscaneando(true)
+    try {
+      const p = await productosApi.porCodigo(codigo)
+      if (p) { navigate(`/productos/${p.id}`); return }
+      toast.error(`Ningún producto tiene el código ${codigo}`, {
+        action: { label: 'Crear producto', onClick: () => navigate(`/productos/nuevo?codigo_barras=${encodeURIComponent(codigo)}`) },
+        duration: 8000,
+      })
+    } catch {
+      toast.error('No se pudo buscar el código')
+    } finally {
+      setEscaneando(false)
+    }
+  }
+
+  useEscanerGlobal(escaner, escanear)
 
   useEffect(() => { localStorage.setItem('productos_vista', vista) }, [vista])
 
@@ -138,9 +166,12 @@ export default function ProductosPage() {
           <div className="page-title">Productos</div>
           <div className="page-sub">Gestiona tu catálogo de productos</div>
         </div>
-        <button className="btn btn-primary" onClick={abrirNuevo}>
-          <I.Plus /> Nuevo producto
-        </button>
+        <div className="hero-actions">
+          <button className="btn" onClick={() => setEtiquetas(true)}><Printer size={15} /> Etiquetas</button>
+          <button className="btn btn-primary" onClick={abrirNuevo}>
+            <I.Plus /> Nuevo producto
+          </button>
+        </div>
       </div>
 
       {counts && (
@@ -160,7 +191,10 @@ export default function ProductosPage() {
             <button className="icon-btn" onClick={() => navigate('/productos')} title="Cerrar filtro de grupo"><X size={14} /></button>
           </div>
         )}
-        <BuscadorToolbar placeholder="Buscar por nombre, SKU, marca, ubicación…" value={search} onChange={setSearch} cargando={isFetching} />
+        {escaner
+          ? <CampoEscaner onEscanear={escanear} cargando={escaneando} placeholder="Escanea un producto para abrirlo…" />
+          : <BuscadorToolbar placeholder="Buscar por nombre, SKU, código, marca…" value={search} onChange={setSearch} cargando={isFetching} />}
+        <BotonEscaner activo={escaner} onCambiar={(v) => { setEscaner(v); setSearch('') }} />
         <Select value={estado} onValueChange={(v) => { setEstado(v); setPage(1) }} ariaLabel="Estado"
           options={[{ value: 'todos', label: 'Todos los estados' }, { value: 'activo', label: 'Activos' }, { value: 'inactivo', label: 'Inactivos' }]} />
         <Select value={stock} onValueChange={(v) => { setStock(v); setPage(1) }} ariaLabel="Stock"
@@ -242,6 +276,7 @@ export default function ProductosPage() {
 
       <AjustarStock open={!!aReestockear} onClose={() => setAReestockear(null)} producto={aReestockear} />
       <Lightbox src={zoom} onClose={() => setZoom(null)} />
+      {etiquetas && <ImprimirEtiquetas onClose={() => setEtiquetas(false)} />}
     </>
   )
 }
